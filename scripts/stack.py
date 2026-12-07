@@ -12,14 +12,16 @@ An animated stack has one such row per frame (--frames N), all the same size, fi
 usage: stack.py SLICES.png (--count N | --slice-width W) [--frames F] [options]
 
 writes (next to the sheet unless -o):
-  NAME_preview.png    always: 8 turns of the stack, then flat views (front, side, back, top) of
-                      the volume to compare with the source art; with frames, then one row of
-                      8 turns per frame
+  NAME_preview.png    always: labelled 8 turns of the stack, then bottom row with flat views
+                      (front, side, back, top), an exploded stack, and 1:1 light/dark swatches;
+                      with frames, one row of 8 turns per frame
   NAME.glb            static sheet: coloured surface mesh, Y up, front +Z, 16 art pixels per metre
                       (--ppm N, or --height M to make the mesh M metres tall)
   NAME.obj            the same mesh as OBJ + NAME.mtl + NAME_palette.png (unless --no-obj)
   NAME_dirsN.png      --dirs N: N facings, frame i faces i*360/N deg clockwise from right
                       (8 per row; with frames, one row per facing and one column per frame)
+  NAME_normals.png    --normals: matching 3D Sobel normal-map slice strip for 2D lighting shaders
+  NAME_emissive.png   --emissive: matching auto-detected emissive accent mask slice strip
   NAME_turntable.gif  --gif (with frames, it plays the animation while turning)
   NAME_viewer.html    self-contained, drag to turn, plays frames (unless --no-viewer)
   NAME.vox            --vox: MagicaVoxel model (max 256 per side); NAME_fK.vox per frame
@@ -36,7 +38,7 @@ Exit codes: 0 ok, 2 bad arguments.
 import argparse, base64, io, json, math, os, struct, sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, PngImagePlugin
 
 SHX, SHY, SHADOW_A = 0.5, 0.5, 70   # cast shadow per layer (px right, px down), shadow alpha
 EPS = 1e-6
@@ -141,6 +143,175 @@ def on_bg(img, bg):
 
 def upscale(rgb, k):
     return rgb.repeat(k, 0).repeat(k, 1)
+
+
+def compute_normals(vol):
+    """Estimate outward 3D unit normals per occupied voxel via separable 3D Sobel, packed as RGBA uint8."""
+    occ = (vol[..., 3] > 0).astype(np.float32)
+    p = np.pad(occ, 1, mode="constant", constant_values=0.0)
+    sx = lambda a: a[:, :, :-2] + 2.0 * a[:, :, 1:-1] + a[:, :, 2:]
+    sy = lambda a: a[:, :-2, :] + 2.0 * a[:, 1:-1, :] + a[:, 2:, :]
+    sz = lambda a: a[:-2, :, :] + 2.0 * a[1:-1, :, :] + a[2:, :, :]
+    nz = sx(sy(p[:-2, :, :] - p[2:, :, :]))
+    ny = sx(sz(p[:, :-2, :] - p[:, 2:, :]))
+    nx = sy(sz(p[:, :, :-2] - p[:, :, 2:]))
+    mag = np.sqrt(nx * nx + ny * ny + nz * nz)
+    zero = mag < 1e-5
+    nz = np.where(zero, 1.0, nz)
+    mag = np.where(zero, 1.0, mag)
+    nx, ny, nz = nx / mag, ny / mag, nz / mag
+    out = np.zeros_like(vol)
+    solid = vol[..., 3] > 0
+    out[solid, 0] = np.clip(np.round((nx[solid] * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    out[solid, 1] = np.clip(np.round((ny[solid] * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    out[solid, 2] = np.clip(np.round((nz[solid] * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    out[solid, 3] = 255
+    return out
+
+
+def detect_emissive(vol):
+    """Detect small bright/vivid surface accents (headlights, windows, lamps, neon) as an RGBA volume."""
+    solid = vol[..., 3] > 0
+    out = np.zeros_like(vol)
+    if not solid.any():
+        return out
+    p = np.pad(solid, 1, mode="constant", constant_values=False)
+    surface = solid & ~(
+        p[:-2, 1:-1, 1:-1] & p[2:, 1:-1, 1:-1]
+        & p[1:-1, :-2, 1:-1] & p[1:-1, 2:, 1:-1]
+        & p[1:-1, 1:-1, :-2] & p[1:-1, 1:-1, 2:]
+    )
+    surf_count = int(surface.sum())
+    if surf_count == 0:
+        return out
+    rgb = vol[..., :3].astype(np.float32)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    max_c = np.maximum(np.maximum(r, g), b)
+    min_c = np.minimum(np.minimum(r, g), b)
+    sat = (max_c - min_c) / np.maximum(max_c, 1.0)
+    cand = surface & (
+        ((luma >= 180.0) & ((sat >= 0.30) | (luma >= 232.0)))
+        | ((max_c >= 215.0) & (sat >= 0.62) & (luma >= 110.0))
+    )
+    if not cand.any():
+        return out
+    surf_rgb = vol[surface, :3]
+    surf_keys = (
+        (surf_rgb[:, 0].astype(np.uint32) << 16)
+        | (surf_rgb[:, 1].astype(np.uint32) << 8)
+        | surf_rgb[:, 2].astype(np.uint32)
+    )
+    uniq, counts = np.unique(surf_keys, return_counts=True)
+    dominant = set(int(k) for k, c in zip(uniq, counts) if c / surf_count > 0.14)
+    cz, cy, cx = np.nonzero(cand)
+    cand_rgb = vol[cz, cy, cx, :3]
+    cand_keys = (
+        (cand_rgb[:, 0].astype(np.uint32) << 16)
+        | (cand_rgb[:, 1].astype(np.uint32) << 8)
+        | cand_rgb[:, 2].astype(np.uint32)
+    )
+    keep = np.array([int(k) not in dominant for k in cand_keys], dtype=bool)
+    if keep.any():
+        out[cz[keep], cy[keep], cx[keep]] = vol[cz[keep], cy[keep], cx[keep]]
+    return out
+
+
+def _save_strip(vols, path):
+    sheet = np.concatenate([np.concatenate(list(v), axis=1) for v in vols], axis=0)
+    info = PngImagePlugin.PngInfo()
+    info.add_text("slices", str(vols[0].shape[0]))
+    info.add_text("frames", str(len(vols)))
+    Image.fromarray(np.ascontiguousarray(sheet, np.uint8)).save(path, pnginfo=info)
+
+
+def build_preview(vols, squash, spacing, outline, shadow, bg, scale=0):
+    """Build labelled preview PNG: 8 turns (+ per-frame rows), then flat views, exploded stack, and 1:1 swatches."""
+    F = len(vols)
+    vol = vols[0]
+    shown = min(F, 12)
+    angles = list(range(0, 360, 45))
+    turns = [[on_bg(render(vols[fi], d, squash, spacing, outline, shadow), bg) for d in angles]
+             for fi in range(shown)]
+    ch, cw = turns[0][0].shape[:2]
+    per, nrow = (4, 2) if F == 1 else (8, shown)
+    k = scale or max(1, min(10, round(1520 / max(per * cw, 1))))
+    pad, lbl_h = 12, 16
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    tw = lambda s: int(math.ceil(probe.textbbox((0, 0), s)[2]))
+    turn_lbls = [f"{a} deg" if F == 1 else f"f{shown - 1} {a} deg" for a in angles]
+    cell_w, cell_h = cw * k, ch * k
+    col_w = max(cell_w, max(tw(s) for s in turn_lbls) + 4)
+    row_h = lbl_h + cell_h + pad
+    turns_w = pad + per * (col_w + pad)
+    turns_h = pad + nrow * row_h
+
+    # Bottom row: flat orthographic views + exploded view + 1:1 light/dark delivery swatches
+    flat_names = ("FRONT", "SIDE", "BACK", "TOP")
+    flats_raw = [on_bg(e, bg) for e in elevations(vol)]
+    exploded_raw = on_bg(render(vol, 35, squash, max(2.2, spacing * 2.2), outline, False), bg)
+    nat_light = on_bg(render(vol, 35, squash, spacing, outline, shadow), (245, 243, 238))
+    nat_dark = on_bg(render(vol, 35, squash, spacing, outline, False), (18, 21, 31))
+
+    sw_w = max(nat_light.shape[1] + 16, 68)
+    sw_h = max(nat_light.shape[0] + 16, 56)
+    swatches_lbl = f"1:1 LIGHT / DARK ({nat_light.shape[1]}x{nat_light.shape[0]})"
+    swatches_w = max(sw_w * 2 + pad, tw(swatches_lbl) + 4)
+    exp_lbl = f"EXPLODED ({vol.shape[0]})"
+    exp_k = max(1, min(k, max(cell_h, 120) // max(exploded_raw.shape[0], 1)))
+    exp_im = upscale(exploded_raw, exp_k)
+    exp_w = max(exp_im.shape[1], tw(exp_lbl) + 4)
+    avail_flat_w = max(sum(e.shape[1] for e in flats_raw), turns_w - swatches_w - exp_w - pad * 9)
+    flat_k = max(1, min(k * 2, avail_flat_w // max(sum(e.shape[1] for e in flats_raw), 1)))
+    flats = [upscale(e, flat_k) for e in flats_raw]
+    flat_lbls = [f"{lbl} ({raw.shape[1]}x{raw.shape[0]})" for lbl, raw in zip(flat_names, flats_raw)]
+    flat_ws = [max(e.shape[1], tw(lbl) + 4) for e, lbl in zip(flats, flat_lbls)]
+
+    bottom_w = sum(w_ + pad for w_ in flat_ws) + pad + exp_w + pad * 2 + swatches_w
+    bottom_h = lbl_h + max(max(e.shape[0] for e in flats), exp_im.shape[0], sw_h) + pad * 2
+    total_w = max(turns_w, bottom_w + pad * 2)
+    total_h = turns_h + pad + bottom_h
+
+    img = Image.new("RGB", (total_w, total_h), bg)
+    draw = ImageDraw.Draw(img)
+    luma = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+    fg = (52, 60, 74) if luma > 128 else (210, 216, 228)
+    div = tuple(int(c * 0.84) for c in bg) if luma > 128 else tuple(min(255, int(c * 1.35 + 18)) for c in bg)
+
+    for fi, cells in enumerate(turns):
+        for i, cell in enumerate(cells):
+            r = fi * (2 if F == 1 else 1) + (i // per)
+            c = i % per
+            x0 = pad + c * (col_w + pad)
+            y0 = pad + r * row_h
+            lbl = f"{angles[i]} deg" if F == 1 else f"f{fi} {angles[i]} deg"
+            draw.text((x0, y0), lbl, fill=fg)
+            img.paste(Image.fromarray(upscale(cell, k)), (x0 + (col_w - cell_w) // 2, y0 + lbl_h))
+
+    div_y = turns_h + pad // 2
+    draw.line([(pad, div_y), (total_w - pad, div_y)], fill=div, width=1)
+    by = turns_h + pad
+    x = pad
+    for lbl, e, fw_ in zip(flat_lbls, flats, flat_ws):
+        draw.text((x, by), lbl, fill=fg)
+        img.paste(Image.fromarray(e), (x, by + lbl_h))
+        x += fw_ + pad
+
+    x += pad
+    draw.line([(x - pad, by), (x - pad, total_h - pad)], fill=div, width=1)
+    draw.text((x, by), exp_lbl, fill=fg)
+    img.paste(Image.fromarray(exp_im), (x, by + lbl_h))
+    x += exp_w + pad * 2
+
+    draw.line([(x - pad, by), (x - pad, total_h - pad)], fill=div, width=1)
+    draw.text((x, by), swatches_lbl, fill=fg)
+    sy = by + lbl_h
+    draw.rectangle([x, sy, x + sw_w - 1, sy + sw_h - 1], fill=(245, 243, 238), outline=div)
+    img.paste(Image.fromarray(nat_light), (x + (sw_w - nat_light.shape[1]) // 2, sy + (sw_h - nat_light.shape[0]) // 2))
+    dx = x + sw_w + pad
+    draw.rectangle([dx, sy, dx + sw_w - 1, sy + sw_h - 1], fill=(18, 21, 31), outline=(52, 58, 76))
+    img.paste(Image.fromarray(nat_dark), (dx + (sw_w - nat_dark.shape[1]) // 2, sy + (sw_h - nat_dark.shape[0]) // 2))
+    return img, flat_k, (cw, ch)
 
 
 def write_vox(path, vol):
@@ -301,6 +472,8 @@ def main():
     ap.add_argument("--no-shadow", action="store_true", help="no drop shadow in preview/gif/viewer")
     ap.add_argument("--bg", default="#e9e5dd", help="background of preview/gif/viewer")
     ap.add_argument("--dirs", type=int, default=0, help="write an N-direction sheet (8, 16, 32 ...)")
+    ap.add_argument("--normals", action="store_true", help="write a matching 3D normal-map slice strip (NAME_normals.png)")
+    ap.add_argument("--emissive", action="store_true", help="write a matching auto-emissive mask slice strip (NAME_emissive.png)")
     ap.add_argument("--gif", action="store_true", help="write a 48-frame turntable GIF")
     ap.add_argument("--viewer", action="store_true", help=argparse.SUPPRESS)   # default now; kept for old commands
     ap.add_argument("--no-viewer", action="store_true", help="skip the drag-to-turn HTML viewer")
@@ -325,6 +498,14 @@ def main():
     sh_, sw = sheet.shape[:2]
     if (a.height is not None and a.height <= 0) or a.ppm <= 0:
         fail("--height and --ppm must be positive")
+    if a.squash <= 0 or a.squash > 1.0:
+        fail("--squash must be in (0, 1]")
+    if a.spacing < 0:
+        fail("--spacing must be non-negative")
+    if a.fps <= 0:
+        fail("--fps must be positive")
+    if a.dirs < 0 or a.scale < 0:
+        fail("--dirs and --scale must be non-negative")
     if a.count and meta.get("slices") and a.count != meta["slices"]:
         fail(f"--count {a.count} disagrees with the sheet, which says it holds {meta['slices']} slices "
              "(stored by save_sheet); drop --count or fix it")
@@ -370,41 +551,21 @@ def main():
     f = lambda s: os.path.join(out, name + s)
     files = {}
 
-    # preview: turns on top (2 rows of 4; with frames, one row of 8 per frame), flat views below
+    # preview: labelled turns on top, then bottom row with flat views, exploded stack, and 1:1 light/dark swatches
     shown = min(F, 12)
-    turns = [[on_bg(render(vols[fi], d, a.squash, a.spacing, outline, shadow), bg) for d in range(0, 360, 45)]
-             for fi in range(shown)]
-    ch, cw = turns[0][0].shape[:2]
-    per, nrow = (4, 2) if F == 1 else (8, shown)
-    flats = [on_bg(e, bg) for e in elevations(vol)]
-    gap = 3
-    fw = sum(e.shape[1] + gap for e in flats)
-    width = max(per * cw, fw)
-    fk = max(1, min(3, width // fw))                     # flat views as big as the row allows
-    flats = [upscale(e, fk) for e in flats]
-    fh = max(e.shape[0] for e in flats)
-    canvas = np.zeros((nrow * ch + gap + fh + 2, width, 3), np.uint8) + np.array(bg, np.uint8)
-    for fi, cells in enumerate(turns):
-        for i, c in enumerate(cells):
-            y, x = (fi + i // per) * ch, (i % per) * cw
-            canvas[y:y + ch, x:x + cw] = c
-    canvas[nrow * ch + 1] = (np.array(bg) * 0.8).astype(np.uint8)
-    x = 0
-    for e in flats:
-        canvas[nrow * ch + gap:nrow * ch + gap + e.shape[0], x:x + e.shape[1]] = e
-        x += e.shape[1] + gap * fk
-    k = a.scale or max(1, min(10, round(1600 / width)))          # about 1600 px wide
-    Image.fromarray(upscale(canvas, k)).save(f("_preview.png"))
+    preview_img, fk, (cw, ch) = build_preview(vols, a.squash, a.spacing, outline, shadow, bg, a.scale)
+    preview_img.save(f("_preview.png"))
     files["preview"] = os.path.abspath(f("_preview.png"))
 
     rep = {"sheet": os.path.abspath(a.sheet), "slices": H, "slice_size": [W, D], "size_WxDxH": [W, D, H],
            "voxels": int((vol[..., 3] > 0).sum()),
            "render": {"squash": a.squash, "spacing": a.spacing, "outline": outline_str},
-           "preview_layout": ("rows 1-2: turned 0,45,...,315 deg clockwise (0 = front toward the camera); "
-                              f"row 3: flat front, side (front to the left), back, top, drawn {fk}x" if F == 1 else
-                              f"one row per frame (first {shown} of {F}): turned 0,45,...,315 deg clockwise "
-                              "(0 = front toward the camera); last row: flat front, side (front to the left), "
-                              f"back, top of frame 0, drawn {fk}x")}
+           "preview_layout": ("rows 1-2: labelled turns 0,45,...,315 deg clockwise (0 = front toward the camera); "
+                              f"bottom row: flat front, side (front to the left), back, top (at {fk}x), exploded stack, "
+                              "and 1:1 light/dark delivery swatches" if F == 1 else
+                              f"one row per frame (first {shown} of {F}): labelled turns 0,45,...,315 deg clockwise "
+                              "(0 = front toward the camera); bottom row: flat front, side (front to the left), "
+                              f"back, top of frame 0 (at {fk}x), exploded stack, and 1:1 light/dark delivery swatches")}
     if F > 1:
         rep["frames"] = F
 
@@ -465,6 +626,12 @@ def main():
         with open(f("_viewer.html"), "w", encoding="utf-8") as fh:
             fh.write(html)
         files["viewer"] = os.path.abspath(f("_viewer.html"))
+    if a.normals:
+        _save_strip([compute_normals(v) for v in vols], f("_normals.png"))
+        files["normals"] = os.path.abspath(f("_normals.png"))
+    if a.emissive:
+        _save_strip([detect_emissive(v) for v in vols], f("_emissive.png"))
+        files["emissive"] = os.path.abspath(f("_emissive.png"))
     if a.vox:
         names = [f(".vox")] if F == 1 else [f(f"_f{k}.vox") for k in range(F)]
         if all(write_vox(p, v) for p, v in zip(names, vols)):

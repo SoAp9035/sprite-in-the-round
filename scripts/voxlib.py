@@ -15,8 +15,8 @@ from PIL import Image, PngImagePlugin
 
 __all__ = ["load", "save", "save_sheet", "load_sheet", "hexrgb", "rgbhex", "crop", "fit", "strip_outline",
            "strip_edge", "shared_palette", "near", "edge_distance", "show", "blank", "coords", "paint", "place",
-           "trim", "carve", "stack_views", "part_rows", "sculpt", "facing", "decal", "lathe", "inflate", "extrude",
-           "dome", "heightmap", "shade", "exposed_top"]
+           "trim", "bevel", "rrect", "carve", "stack_views", "part_rows", "sculpt", "facing", "decal", "lathe",
+           "inflate", "extrude", "dome", "heightmap", "shade", "exposed_top"]
 
 
 # ------------------------------------------------------------------ files
@@ -57,9 +57,15 @@ def load_sheet(path, count=None, frames=None):
         stored = {k: int(v) for k, v in im.info.items() if k in ("slices", "frames") and str(v).isdigit()}
     count = count or stored.get("slices")
     frames = frames or stored.get("frames", 1)
-    if not count:
-        raise ValueError(f"{path} doesn't store its slice count: pass count")
+    if not count or count <= 0:
+        raise ValueError(f"{path} doesn't store its slice count: pass a positive count")
+    if frames <= 0:
+        raise ValueError(f"frames must be positive, got {frames}")
     s = load(path)
+    if s.shape[1] % count != 0:
+        raise ValueError(f"{path} is {s.shape[1]} px wide, not divisible by count={count}")
+    if s.shape[0] % frames != 0:
+        raise ValueError(f"{path} is {s.shape[0]} px tall, not divisible by frames={frames}")
     w, h = s.shape[1] // count, s.shape[0] // frames
     vols = [np.stack([s[f * h:(f + 1) * h, i * w:(i + 1) * w] for i in range(count)]) for f in range(frames)]
     return vols if frames > 1 else vols[0]
@@ -280,6 +286,80 @@ def trim(vol):
     return [v[box] for v in vol] if many else vol[box]
 
 
+def _bevel_occ(occ, passes=1):
+    """Chamfer harsh 3-axis outer box corners while preserving flat faces and thin 1-2 px features."""
+    out = occ.copy()
+    for _ in range(max(0, int(passes))):
+        p = np.pad(out, 2, mode="constant", constant_values=False)
+        # Require an open side and at least 2 occupied voxels inward along all 3 axes (thickness >= 3),
+        # so flat faces, edges, 1-px antennas/fins, 2x2x2 parts, and 2x2 post ends stay intact.
+        cx = ((~p[2:-2, 2:-2, 1:-3] & p[2:-2, 2:-2, 3:-1] & p[2:-2, 2:-2, 4:])
+              | (~p[2:-2, 2:-2, 3:-1] & p[2:-2, 2:-2, 1:-3] & p[2:-2, 2:-2, :-4]))
+        cy = ((~p[2:-2, 1:-3, 2:-2] & p[2:-2, 3:-1, 2:-2] & p[2:-2, 4:, 2:-2])
+              | (~p[2:-2, 3:-1, 2:-2] & p[2:-2, 1:-3, 2:-2] & p[2:-2, :-4, 2:-2]))
+        cz = ((~p[1:-3, 2:-2, 2:-2] & p[3:-1, 2:-2, 2:-2] & p[4:, 2:-2, 2:-2])
+              | (~p[3:-1, 2:-2, 2:-2] & p[1:-3, 2:-2, 2:-2] & p[:-4, 2:-2, 2:-2]))
+        out &= ~(out & cx & cy & cz)
+    return out
+
+
+def bevel(vol, passes=1):
+    """Chamfer sharp 3-axis outer box corners of a volume without eroding flat faces or thin 1-2 px parts."""
+    out = vol.copy()
+    keep = _bevel_occ(vol[..., 3] > 0, passes=passes)
+    out[~keep] = 0
+    return out
+
+
+def _sdf_rrect(x, y, x0, x1, y0, y1, r):
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    r_c = max(0.0, min(float(r), 0.5 * (x1 - x0), 0.5 * (y1 - y0)))
+    hx, hy = 0.5 * (x1 - x0) - r_c, 0.5 * (y1 - y0) - r_c
+    qx, qy = np.abs(x - cx) - hx, np.abs(y - cy) - hy
+    return np.hypot(np.maximum(qx, 0.0), np.maximum(qy, 0.0)) + np.minimum(np.maximum(qx, qy), 0.0) - r_c
+
+
+def rrect(vol, x0, x1, y0, y1, z0, z1, r, *, wall=0.0, taper_bottom=0.0, taper_top=0.0, bevel_z=0.0):
+    """Mask of a rounded-rectangle prism (or hollow bezel when `wall > 0`) in volume coordinates
+    (inclusive bounds), with optional curved bottom/top tapers and z-edge bevels. Feed to paint()."""
+    H, D, W = vol.shape[:3]
+    lo_x, hi_x = min(float(x0), float(x1)), max(float(x0), float(x1))
+    lo_y, hi_y = min(float(y0), float(y1)), max(float(y0), float(y1))
+    lo_z, hi_z = min(float(z0), float(z1)), max(float(z0), float(z1))
+    z_lo, z_hi = int(np.floor(lo_z)), int(np.ceil(hi_z))
+    xa, xb = max(0, int(np.floor(lo_x))), min(W - 1, int(np.ceil(hi_x)))
+    ya, yb = max(0, int(np.floor(lo_y))), min(D - 1, int(np.ceil(hi_y)))
+    za, zb = max(0, z_lo), min(H - 1, z_hi)
+    mask = np.zeros((H, D, W), bool)
+    if xa > xb or ya > yb or za > zb:
+        return mask
+    yy, xx = np.mgrid[ya:yb + 1, xa:xb + 1].astype(np.float32)
+    span_z = max(1.0, float(z_hi - z_lo))
+    for z in range(za, zb + 1):
+        inset = 0.0
+        if taper_bottom > 0.0:
+            u = max(0.0, 1.0 - (z - z_lo) / max(1.0, min(span_z, taper_bottom * 1.6)))
+            inset += taper_bottom * (1.0 - float(np.sqrt(max(0.0, 1.0 - (u * 0.96) ** 2))))
+        if taper_top > 0.0:
+            u = max(0.0, 1.0 - (z_hi - z) / max(1.0, min(span_z, taper_top * 1.6)))
+            inset += taper_top * (1.0 - float(np.sqrt(max(0.0, 1.0 - (u * 0.96) ** 2))))
+        if bevel_z > 0.0:
+            d_edge = min(z - z_lo, z_hi - z)
+            if d_edge < bevel_z:
+                inset += (bevel_z - d_edge) * 0.65
+        rx0, rx1 = lo_x + inset, hi_x - inset
+        ry0, ry1 = lo_y + inset, hi_y - inset
+        if rx0 > rx1 or ry0 > ry1:
+            continue
+        rz = max(0.0, float(r) - inset * 0.8)
+        m = _sdf_rrect(xx, yy, rx0, rx1, ry0, ry1, rz) <= 0.0
+        if wall > 0.0:
+            d_in = _sdf_rrect(xx, yy, rx0 + wall, rx1 - wall, ry0 + wall, ry1 - wall, max(0.0, rz - wall * 0.85))
+            m &= d_in > 0.0
+        mask[z, ya:yb + 1, xa:xb + 1] = m
+    return mask
+
+
 def _covered(occ):
     """True where something is higher up in the same column."""
     above = np.zeros_like(occ)
@@ -339,7 +419,7 @@ def _run_pos(occ, axis):
 
 
 def carve(top=None, side=None, front=None, back=None, side2=None, wall=2, side_nose="left",
-          top_nose="down", rounded=False, aligned=False):
+          top_nose="down", rounded=False, aligned=False, bevel=0):
     """Volume where all views agree (SpriteCook's four-view method).
     side: seen from the side, front pointing LEFT (side_nose="right" if it points right).
     side2: the other side as drawn, nose pointing the other way. Without it the far side shows
@@ -408,6 +488,8 @@ def carve(top=None, side=None, front=None, back=None, side2=None, wall=2, side_n
         occ &= (np.abs(ox) / hx) ** p + (np.abs(oy) / hy) ** p <= 1 + 1e-9
     if top is not None:
         occ &= (top[..., 3] > 0)[None]
+    if bevel and bevel > 0:
+        occ = _bevel_occ(occ, passes=bevel)
     vol = np.zeros(occ.shape + (4,), np.uint8)
     if top is not None:
         vol[:] = top[None]
@@ -466,9 +548,10 @@ def carve(top=None, side=None, front=None, back=None, side2=None, wall=2, side_n
 
 def stack_views(top=None, side=None, front=None, back=None, side2=None, *, strip=True, dark=70,
                 outline_colour=None, colors=32, shade_amount=0.2, cool=0.25, wall=2,
-                side_nose="left", top_nose="down", rounded=False, aligned=False):
+                side_nose="left", top_nose="down", rounded=False, aligned=False, bevel=0):
     """Batteries-included 2-to-5-view object pipeline: strip 1-px view outlines, harmonize views
-    onto one shared palette, carve the volume, and shade walls in cool-shifted bands.
+    onto one shared palette, carve the volume (optionally bevelling 3-axis corners), and shade
+    walls in cool-shifted bands.
     Returns (vol, outline_hex_or_None). Pass `outline` to save_sheet(trim(vol), path, outline=outline)
     so stack.py restores the 1-px silhouette outline automatically in 2D previews and viewers.
     colors=0 keeps every original colour; shade_amount=0 skips wall shading."""
@@ -489,7 +572,7 @@ def stack_views(top=None, side=None, front=None, back=None, side2=None, *, strip
         present = [(k, q) for (k, _), q in zip(present, quant)]
     kwargs = dict(present)
     vol = carve(**kwargs, wall=wall, side_nose=side_nose, top_nose=top_nose,
-                rounded=rounded, aligned=aligned)
+                rounded=rounded, aligned=aligned, bevel=bevel)
     if shade_amount and shade_amount > 0:
         vol = shade(vol, amount=shade_amount, cool=cool)
     return vol, outline_hex
@@ -589,7 +672,14 @@ def decal(vol, view, where, side="front", colours=None, tol=24, depth=1, flat=No
         img = _stand_view(view, D, H, side)[::-1]                        # [z, y]
         img = (img[:, ::-1] if side == "left" else img)[:, :, None]
     elif side == "top":
-        img = _stand_view(view, W, D, side)[None]                        # [y, x]
+        v = np.asarray(view)
+        if v.shape[0] > D or v.shape[1] > W:
+            raise ValueError(f"the top view is {v.shape[1]}x{v.shape[0]}, larger than the volume's "
+                             f"{W}x{D}: make the volume from the views' sizes")
+        top_img = np.zeros((D, W, 4), np.uint8)
+        y0, x0 = (D - v.shape[0]) // 2, (W - v.shape[1]) // 2
+        top_img[y0:y0 + v.shape[0], x0:x0 + v.shape[1]] = v
+        img = top_img[None]                                              # [y, x]
     else:
         raise ValueError("side is front, back, left, right or top")
     img = np.broadcast_to(img, vol.shape)

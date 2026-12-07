@@ -8,12 +8,13 @@ import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from voxlib import (blank, carve, crop, decal, facing, load_sheet, part_rows, save_sheet, sculpt,  # noqa: E402
-                    shade, shared_palette, stack_views, strip_outline, trim)
-from stack import elevations, thin_runs  # noqa: E402
+from voxlib import (bevel, blank, carve, crop, decal, facing, load_sheet, part_rows, paint, rrect,  # noqa: E402
+                    save_sheet, sculpt, shade, shared_palette, stack_views, strip_outline, trim)
+from stack import compute_normals, detect_emissive, elevations, thin_runs  # noqa: E402
 
 RED, DRK, TYR, BARK, LEAF = (210, 40, 50), (40, 50, 70), (30, 30, 34), (110, 70, 40), (60, 150, 70)
 
@@ -212,10 +213,122 @@ class SheetTests(unittest.TestCase):
             save_sheet(vol, sheet)
             np.testing.assert_array_equal(load_sheet(sheet), vol)
             np.testing.assert_array_equal(load_sheet(sheet, vol.shape[0]), vol)
+            with self.assertRaises(ValueError):
+                load_sheet(sheet, count=7)
+            with self.assertRaises(ValueError):
+                load_sheet(sheet, frames=5)
             save_sheet([vol, vol[::-1]], sheet)
             frames = load_sheet(sheet)
             self.assertEqual(len(frames), 2)
             np.testing.assert_array_equal(frames[1], vol[::-1])
+
+    def test_top_decal_centres_smaller_views(self):
+        vol = blank(3, 8, 8)
+        vol[:] = (*DRK, 255)
+        patch = view(4, 4, [(0, 0, 4, 4, RED)])
+        painted = decal(vol, patch, vol[..., 3] > 0, "top")
+        ys, xs = np.nonzero(painted[-1])
+        self.assertEqual((int(ys.min()), int(ys.max())), (2, 5))
+        self.assertEqual((int(xs.min()), int(xs.max())), (2, 5))
+
+
+class BevelAndRrectTests(unittest.TestCase):
+    def test_bevel_trims_outer_corners_and_keeps_faces_and_thin_antennas(self):
+        vol = blank(10, 12, 16)
+        vol[1:7, 2:8, 2:8] = (*DRK, 255)      # 6x6x6 solid cube
+        vol[7:10, 5, 5] = (*RED, 255)         # 1-px antenna
+        vol[2:4, 9:11, 10:12] = (*LEAF, 255)  # 2x2x2 part
+        vol[1:9, 2:4, 12:14] = (*BARK, 255)   # 2x2x8 post
+        out = bevel(vol, passes=1)
+        self.assertEqual(out[1, 2, 2, 3], 0, "3-axis outer box corner should be chamfered")
+        self.assertEqual(out[1, 4, 4, 3], 255, "flat face voxel should stay intact")
+        self.assertEqual(out[9, 5, 5, 3], 255, "1-px antenna tip should stay intact")
+        self.assertEqual(int((out[2:4, 9:11, 10:12, 3] > 0).sum()), 8, "2x2x2 part must not be erased")
+        self.assertEqual(int((out[1, 2:4, 12:14, 3] > 0).sum()), 4, "2x2 post bottom end layer must stay intact")
+        self.assertEqual(int((out[8, 2:4, 12:14, 3] > 0).sum()), 4, "2x2 post top end layer must stay intact")
+
+    def test_carve_and_stack_views_bevel_option(self):
+        top = view(12, 16, [(0, 0, 12, 16, RED)])
+        side = view(16, 10, [(0, 0, 16, 10, RED)])
+        front = view(12, 10, [(0, 0, 12, 10, RED)])
+        raw = carve(top=top, side=side, front=front, back=front, bevel=0)
+        bev, _ = stack_views(top=top, side=side, front=front, back=front, strip=False, colors=0, shade_amount=0, bevel=1)
+        self.assertLess(int((bev[..., 3] > 0).sum()), int((raw[..., 3] > 0).sum()))
+        self.assertEqual(bev[0, 0, 0, 3], 0)
+        self.assertEqual(bev[0, 8, 6, 3], 255)
+
+    def test_rrect_rounded_hollow_bezel_and_taper(self):
+        vol = blank(14, 20, 20)
+        shell = rrect(vol, 2, 17, 2, 17, 1, 9, r=4, taper_bottom=2)
+        bezel = rrect(vol, 2, 17, 2, 17, 10, 12, r=4, wall=2)
+        paint(vol, shell, DRK)
+        paint(vol, bezel, RED)
+        self.assertFalse(shell[5, 2, 2], "rounded corner should be trimmed")
+        self.assertTrue(shell[5, 9, 9], "interior of solid prism should be filled")
+        self.assertLess(int(shell[1].sum()), int(shell[5].sum()), "taper_bottom should narrow the bottom slice")
+        self.assertFalse(bezel[11, 9, 9], "hollow bezel center must stay open")
+        self.assertTrue(bezel[11, 2, 9], "hollow bezel rim must be solid")
+
+    def test_rrect_clipped_z_matches_cropped_full_prism(self):
+        full = rrect(blank(16, 16, 16), 2, 13, 2, 13, 0, 12, r=3, taper_bottom=2, taper_top=2, bevel_z=2)
+        clipped = rrect(blank(8, 16, 16), 2, 13, 2, 13, -3, 9, r=3, taper_bottom=2, taper_top=2, bevel_z=2)
+        np.testing.assert_array_equal(clipped, full[3:11])
+
+
+class NormalsEmissiveAndCliTests(unittest.TestCase):
+    def test_normals_emissive_and_cli_flags(self):
+        box = blank(10, 12, 12)
+        box[1:9, 2:10, 2:10] = (*DRK, 255)
+        box[4:6, 9, 4:6] = (255, 245, 160, 255)
+        norms = compute_normals(box)
+        self.assertEqual(norms.shape, box.shape)
+        np.testing.assert_array_equal(norms[..., 3] > 0, box[..., 3] > 0)
+        self.assertGreater(int(norms[8, 6, 6, 2]), 200, "top center normal should point +Z")
+        self.assertEqual(int(norms[0, 6, 6, 3]), 0)
+
+        em = detect_emissive(box)
+        self.assertTrue((em[4:6, 9, 4:6, 3] > 0).all(), "headlights should be emissive")
+        self.assertEqual(int(em[8, 6, 6, 3]), 0, "dark body must not be emissive")
+        white = blank(10, 12, 12)
+        white[1:9, 2:10, 2:10] = (250, 250, 250, 255)
+        self.assertTrue((detect_emissive(white)[..., 3] == 0).all(), "dominant white body must not glow")
+
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "truck_slices.png"
+            save_sheet(trim(box), sheet)
+            rep = json.loads(subprocess.check_output([
+                sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--normals", "--emissive",
+            ]))
+            self.assertIn("normals", rep["files"])
+            self.assertIn("emissive", rep["files"])
+            n_vol = load_sheet(rep["files"]["normals"])
+            e_vol = load_sheet(rep["files"]["emissive"])
+            self.assertEqual(n_vol.shape, trim(box).shape)
+            self.assertEqual(e_vol.shape, trim(box).shape)
+            self.assertGreater(int((e_vol[..., 3] > 0).sum()), 0)
+            with Image.open(rep["files"]["preview"]) as prev_im:
+                prev = np.array(prev_im.convert("RGB"))
+            dark_swatch = (prev[..., 0] < 24) & (prev[..., 1] < 26) & (prev[..., 2] < 36)
+            self.assertGreater(int(dark_swatch.sum()), 1500, "preview should include the 1:1 dark delivery swatch")
+            for bad_args in (["--squash", "0"], ["--spacing", "-1"], ["--fps", "0"]):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "stack.py"), str(sheet), *bad_args],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 2, f"expected exit 2 for {bad_args}")
+
+    def test_preview_columns_fit_labels_at_scale_1(self):
+        tiny = blank(4, 4, 4)
+        tiny[:] = (*RED, 255)
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "tiny_slices.png"
+            save_sheet(tiny, sheet)
+            rep = json.loads(subprocess.check_output([
+                sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--scale", "1", "--no-viewer",
+            ]))
+            with Image.open(rep["files"]["preview"]) as prev:
+                # Four labelled turn columns (each >= ~46 px wide + 12 px pad) must never collapse onto 14 px sprites.
+                self.assertGreaterEqual(prev.width, 260)
 
 
 class StackViewsAndShadingTests(unittest.TestCase):
@@ -235,7 +348,8 @@ class StackViewsAndShadingTests(unittest.TestCase):
             ]))
             self.assertEqual(rep_auto["render"]["outline"], "#0f0f14")
             viewer_html = Path(rep_auto["files"]["viewer"]).read_text(encoding="utf-8")
-            for needle in ('data-mode="scan"', 'data-mode="exploded"', 'id="exportBtn"', 'buildVolume', '"outline": "#0f0f14"'):
+            for needle in ('data-mode="scan"', 'data-mode="exploded"', 'id="exportBtn"', 'id="recBtn"',
+                           'id="ag"', 'buildVolume', 'ensureScratch', 'guessCount', 'lightPools', '"outline": "#0f0f14"'):
                 self.assertIn(needle, viewer_html)
             rep_none = json.loads(subprocess.check_output([
                 sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--outline", "none", "--no-viewer",

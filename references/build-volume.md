@@ -42,6 +42,8 @@ Run it with `uv run build.py`; the header makes uv install numpy and Pillow. Wit
 | `part_rows(vol, front, side, z=, x=, y=)`, `sculpt(vol, rows, power)` | a part's size per layer from two views; the rounded part as a mask |
 | `facing(mask, side, depth)`, `decal(vol, view, where, side, colours=, flat=)` | the surface of a part seen from one side; paint a view's features there only |
 | `blank(H, D, W)`, `coords(vol)`, `paint(vol, mask, colour)`, `place(dst, src, z, y, x)` | build and edit with boolean masks |
+| `rrect(vol, x0, x1, y0, y1, z0, z1, r, *, wall=, taper_bottom=, taper_top=, bevel_z=)` | rounded-rectangle prism or hollow bezel mask with optional curved tapers and z-bevels |
+| `bevel(vol, passes=1)` | chamfer sharp 3-axis outer box corners without eroding flat faces or thin 1–2 px parts |
 | `exposed_top(vol)` | mask of voxels seen from straight above |
 | `shade(vol, amount, bands, cool)`, `trim(vol)` | finishing (cool-shifted banded wall shading by default); `trim([frames])` crops all frames by one box |
 
@@ -63,7 +65,7 @@ vol, outline = stack_views(top=top, side=side, front=front, back=back)  # side_n
 save_sheet(trim(vol), "obj_slices.png", outline=outline)                # stack.py restores the 1-px outline automatically
 ```
 
-`stack_views` runs `strip_outline`, `shared_palette(..., 32)`, `carve`, and `shade(..., 0.2, cool=0.25)` in one call (pass `colors=0` to keep every colour, `shade_amount=0` to skip wall shading, or call `carve(...)` directly for custom control).
+`stack_views` runs `strip_outline`, `shared_palette(..., 32)`, `carve`, and `shade(..., 0.2, cool=0.25)` in one call (pass `colors=0` to keep every colour, `shade_amount=0` to skip wall shading, `bevel=1` to chamfer harsh 3-axis outer corners, or call `carve(...)` directly for custom control).
 
 - **Scale.** Height = side height × top length ÷ side length. The front and back are scaled to the top view's width and that height.
 - **Top and side only.** The width at every height becomes the top view's width. That suits vertical walls (crates, houses); for round things use `lathe(side, top=top)`.
@@ -174,7 +176,7 @@ paint(vol, crown & ((X + Y + Z) % 7 == 0), "#63c74d")                           
 vol = shade(trim(vol), 0.3)
 ```
 
-Boxes, cylinders (`(X-cx)**2 + (Y-cy)**2 <= r*r`), spheres, cones (radius shrinking with Z) and their unions and differences cover most props. Wheels are short cylinders lying along x: `(Y-cy)**2 + (Z-cz)**2 <= r*r` with `x0 <= X < x1`.
+Boxes, cylinders (`(X-cx)**2 + (Y-cy)**2 <= r*r`), spheres, cones (radius shrinking with Z), rounded-rectangle shells/bezels (`rrect(vol, ..., wall=..., taper_bottom=...)`), and their unions and differences cover most props. Use `bevel(vol, 1)` to soften boxy outer corners without touching thin antennas or posts. Wheels are short cylinders lying along x: `(Y-cy)**2 + (Z-cz)**2 <= r*r` with `x0 <= X < x1`.
 
 ## Compose parts
 

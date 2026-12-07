@@ -15,8 +15,9 @@ Sprite stacking represents a 3D pixel-art object as a sequence of flat top-down 
   - `1.0` leaves the footprint at full height. Set `spacing = 0` as well for a straight-down projection.
   - `0.75` gives a slightly angled top-down camera showing more of the sides and wheels.
   - Below `~0.6`, roofs thin out and gaps appear unless `spacing` is reduced or slices are thickened.
-- **Sorting:** Always Y-sort whole stacks against other world objects by their ground contact point (`pos.y`), never slice by slice; interleaving slices of different objects puts one object's slices inside another.
-- **Position snapping:** Keep stack ground positions on whole game pixels. Fractional positions cause slices to blur or shimmer.
+- **Sorting:** Always Y-sort whole stacks against other world objects by their ground contact point (`pos.y`), never slice by slice; interleaving slices of different objects puts one object's slices inside another. For articulated child stacks rotating over a parent (turret on hull, rotor on mast), share the parent's ground Y and sort by full stack height (`zBase + z`) rather than raw screen Y.
+- **Position snapping & smooth 60 fps placement:** Keep stack ground positions on whole pixels when drawing, or—for smooth 60 fps bobbing, orbiting, and parent-to-child projection—keep motion in continuous screen-space floats and round only once at the final 1-screen-pixel blit with an integer display `scale` (never quantize motion to art-pixel `Math.round(...) * scale` steps).
+- **Per-slice motion offsets:** You can animate stacks without extra sprite sheets by offsetting slice `z`: grow grounded props bottom-to-top via per-slice `lifts` (extend the reveal frontier past `count` by the blend width so top slices finish easing before snapping), sway anchored props (grass, banners, trees) laterally by `sin(t * freq - z * wave) * amp * (z / (count - 1))²`, or fake 3D pitch/roll tilt by shifting slices along the body axis by `(z - centerZ) * sin(pitch)`.
 
 ### Numbers that matter
 
@@ -374,6 +375,7 @@ For dimension checks, use identical fully opaque rectangular slices, measure the
 - `spacing = 2.0`: taller than `spacing = 1.0` for a multi-layer test stack.
 - `spacing = 0.0`, `squash = 1.0`: renders completely flat (all slices stacked on the same position, top slice over the rest).
 - Circular motion test: driving in a circle keeps the nose aligned with motion; reversing keeps the nose pointing along heading without flipping 180°.
+- **1:1 delivery-size read:** inspect the stack at native 1:1 resolution on both light and dark backgrounds (included in `stack.py`'s `NAME_preview.png`) to verify silhouette clarity, facing direction, and outline contrast.
 
 ### Pixel-perfect checks
 - `integer_scale(1920, 1080, 384, 216)` -> `(5, 0, 0)`; `(2560, 1440, 384, 216)` -> `(6, 128, 72)`; `(1366, 768, 384, 216)` -> `(3, 107, 60)`; `(300, 200, 384, 216)` -> `None` (enforce a minimum window size or choose a smaller base).

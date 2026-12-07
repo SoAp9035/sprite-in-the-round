@@ -11,7 +11,10 @@ from PIL import Image
 
 
 HERE = Path(__file__).resolve().parent
-CLI = HERE.parent / "scripts" / "pixel_grid.py"
+SCRIPTS = HERE.parent / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+CLI = SCRIPTS / "pixel_grid.py"
 
 
 class PixelGridTests(unittest.TestCase):
@@ -176,7 +179,6 @@ class PixelGridTests(unittest.TestCase):
         # AI-generated 4-view sheets often have slight per-view scale/phase drift plus bilinear
         # softening and JPEG compression on a pale backdrop. The outer grey halo must be peeled so
         # strip_outline() still reaches the real dark outline, and per-view grids must recover sizes.
-        sys.path.insert(0, str(HERE.parent / "scripts"))
         from voxlib import load, stack_views
 
         def pixel_view(w, h, fill, roof, accent):
