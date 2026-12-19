@@ -3,7 +3,7 @@ name: sprite-in-the-round
 description: Turn pixel art into a rotatable voxel model, sprite stack, or game-ready direction sheet. Use for pixel art to GLB or OBJ, sprite stacking, voxel props and characters, and pixel-art turntables. Accepts one sprite, screenshots, model sheets, directional poses, or a description. Meshes are static. Animated exports use 2D frames.
 metadata:
   technique-source: "references/sprite-stacking-guide.md"
-  version: "2.7"
+  version: "2.8"
 ---
 
 # Sprite in the round
