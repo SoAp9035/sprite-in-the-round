@@ -7,7 +7,7 @@ Use this for a character from direction views (front, back, sides). The drawings
 ## 1. Prepare the views
 
 ```bash
-uv run scripts/pixel_grid.py sheet.png -o views.png --split            # add --colors 14 for soft art
+uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o views.png --split            # add --colors 14 for soft art
 ```
 
 Soft or AI-made art (a `fit_error` above about 10, or dozens of colours in a small sprite) reads better with `--colors 12`–`16`. A ring or row of directions splits into one file per direction; use the four that face front, back, left and right. Then load the drawings and print them:
@@ -83,7 +83,7 @@ decal(vol, side2[:, ::-1], head & (Z >= 32), "left", colours=["#f5f2cb"], flat="
 
 ```bash
 uv run build.py
-uv run scripts/stack.py girl_slices.png --squash 0.4 --no-shadow --height 1.6
+uv run "$SKILL/scripts/stack.py" girl_slices.png --squash 0.4 --no-shadow --height 1.6
 ```
 
 A standing character reads better from a lower camera than the default 0.75, which mostly shows the top of the head. `--height` sets the mesh's height in metres: at the default 16 art pixels per metre a 38-layer character imports 2.4 m tall. If the art has a dark outline, pass its colour (`strip_outline` returns it) as `--outline '#201214'`: the preview and sprite-stack exports then draw it round the silhouette at every angle, as the art does. The GLB and OBJ have no outline. In the preview:

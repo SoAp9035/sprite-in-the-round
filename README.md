@@ -50,21 +50,23 @@ The agent builds the shape as **horizontal pixel layers**. The same layers work 
 
 ## Quick Start
 
-**1. Install the skill.**
+**1. Install the skill.** For a small project install, use a sparse checkout. This keeps the demo media and tests out of your project.
+
+```bash
+SKILL="$PWD/.agents/skills/sprite-in-the-round"
+git clone --depth 1 --filter=blob:none --sparse https://github.com/SoAp9035/sprite-in-the-round.git "$SKILL"
+git -C "$SKILL" sparse-checkout set assets references scripts
+```
+
+For all projects, set `SKILL="$HOME/.agents/skills/sprite-in-the-round"` instead. For Claude Code you can use `.claude/skills/`. Keep the folder name `sprite-in-the-round`.
+
+For the full repository including the examples, use the Skills CLI with Node.js 22.20+.
 
 ```bash
 npx skills add SoAp9035/sprite-in-the-round
 ```
 
-Add `-g` to install it for your user instead of the current project. Requires Node.js 22.20+.
-
-Or clone it into your project manually:
-
-```bash
-git clone https://github.com/SoAp9035/sprite-in-the-round.git .agents/skills/sprite-in-the-round
-```
-
-Use `~/.agents/skills/` for all projects, or `.claude/skills/` for Claude Code. Keep the folder name `sprite-in-the-round`.
+Add `-g` to install for your user. To use the CLI with a lightweight copy, make the sparse checkout above in a separate folder and run `npx skills add "$SKILL"` from your project.
 
 | Agent | Location |
 |---|---|
@@ -72,7 +74,7 @@ Use `~/.agents/skills/` for all projects, or `.claude/skills/` for Claude Code. 
 | Clients following the cross-client convention | `~/.agents/skills/sprite-in-the-round` or `<project>/.agents/skills/` |
 | Other agents | Check where they load skills from, or point them at `SKILL.md`. |
 
-**2. Have the dependencies available.** The helper scripts need Python 3.9+ with NumPy and Pillow. Grid recovery also uses SciPy and headless OpenCV. With [uv](https://docs.astral.sh/uv/) installed, `uv run scripts/<name>.py` installs them automatically from the script headers.
+**2. Have the dependencies available.** The helper scripts need Python 3.9+ with NumPy and Pillow. Grid recovery also uses SciPy and headless OpenCV. With [uv](https://docs.astral.sh/uv/) installed, `uv run "$SKILL/scripts/<name>.py"` installs them automatically from the script headers.
 
 **3. Ask your agent.** Attach your art and describe what you need. The skill triggers on requests like *"make this pixel art 3D"*, pixel art to GLB/OBJ, voxel props, sprite stacking, or rotatable pixel art.
 
@@ -148,7 +150,7 @@ For a 2D racer, the skill can render the same layers from 16 directions. Attach 
 
 Both transparent sheets have two rows of eight sprites. Read left to right, starting with the truck facing right. Each step turns it 22.5° clockwise.
 
-To export the angled sheet and try the interactive viewer, run this from the repository root.
+To export the angled sheet and try the interactive viewer, run this from the full repository root. In a sparse checkout, fetch the examples first with `git sparse-checkout add docs/examples`.
 
 ```bash
 uv run scripts/stack.py docs/examples/monster-truck_slices.png -o out/truck --dirs 16 --squash 0.5 --spacing 0.87
@@ -174,14 +176,14 @@ Adapted from the skill's [evals](evals/evals.json):
   <img src="docs/pipeline.gif" width="855" alt="The car from evals/files goes through grid recovery, horizontal slicing and sprite stacking.">
 </p>
 
-The agent runs commands like these from the skill directory.
+Run these commands beside your input files. Set `SKILL` to the absolute path of the folder containing `SKILL.md`.
 
 **Recover native pixels** from an enlarged, blurry or screenshotted image:
 
 ```bash
-uv run scripts/pixel_grid.py sheet.png -o art.png --split
-uv run scripts/pixel_grid.py screenshot.png -o art.png --size 64x64
-uv run scripts/pixel_grid.py walk.png -o pose.png --split --cell-size 24x24
+uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o art.png --split
+uv run "$SKILL/scripts/pixel_grid.py" screenshot.png -o art.png --size 64x64
+uv run "$SKILL/scripts/pixel_grid.py" walk.png -o pose.png --split --cell-size 24x24
 ```
 
 Use `--size` for the full canvas. For an animation sheet, `--cell-size` is the size of one native frame, including padding. It preserves motion and empty frames. Add `--pixel 1` if the input is already at native resolution.
@@ -193,7 +195,7 @@ Use `--size` for the full canvas. For an animation sheet, `--cell-size` is the s
 # dependencies = ["numpy", "pillow"]
 # ///
 import sys
-sys.path.insert(0, "scripts")  # use the skill's absolute scripts path when building elsewhere
+sys.path.insert(0, sys.argv[1])
 from voxlib import load, save_sheet, stack_views, trim
 
 volume, outline = stack_views(top=load("top.png"), side=load("side.png"),
@@ -204,10 +206,10 @@ save_sheet(trim(volume), "car_slices.png", outline=outline)
 **Export and inspect**
 
 ```bash
-uv run build.py
-uv run scripts/stack.py car_slices.png          # car.glb, car.obj (+ .mtl, palette), car_preview.png, car_viewer.html
-uv run scripts/stack.py car_slices.png --all    # + 16-direction sheet, turntable GIF, .vox
-uv run scripts/stack.py car_slices.png --dirs 16 --squash 1 --spacing 0  # straight down
+uv run build.py "$SKILL/scripts"
+uv run "$SKILL/scripts/stack.py" car_slices.png          # car.glb, car.obj (+ .mtl, palette), car_preview.png, car_viewer.html
+uv run "$SKILL/scripts/stack.py" car_slices.png --all    # + 16-direction sheet, turntable GIF, .vox
+uv run "$SKILL/scripts/stack.py" car_slices.png --dirs 16 --squash 1 --spacing 0  # straight down
 ```
 
 **Animate a sprite stack**
@@ -215,7 +217,7 @@ uv run scripts/stack.py car_slices.png --dirs 16 --squash 1 --spacing 0  # strai
 Pass equal-sized poses to `save_sheet([idle, jump, idle], "bounce_slices.png")`. Keep a common origin and trim the whole list together. The following command renders a fixed front view and 16 game directions.
 
 ```bash
-uv run scripts/stack.py bounce_slices.png --gif-angle 0 --fps 8 --dirs 16
+uv run "$SKILL/scripts/stack.py" bounce_slices.png --gif-angle 0 --fps 8 --dirs 16
 ```
 
 The direction PNG has 16 rows and three columns. The viewer lets you scrub poses with **Frame**. Use **Fit** to restore automatic zoom, and switch **Light** off to compare with the Python exports. For GLB or OBJ, save and export a single pose separately.
@@ -230,7 +232,7 @@ The direction PNG has 16 rows and three columns. The viewer lets you scrub poses
 | `NAME_preview.png` | Eight turns of the stack, then flat front, side, back and top views. |
 | `NAME_dirsN.png` | `--dirs N`: N facings for a 2D game. |
 | `NAME_turntable.gif` | `--gif` rotates through the poses. |
-| `NAME_animation.gif` | `--gif-angle DEG` plays one cycle at a fixed angle. |
+| `NAME_animation.gif` | `--gif-angle DEG` plays one cycle at a fixed angle with up to 50 fps. |
 | `NAME_viewer.html` | Self-contained, drag-to-turn viewer (`--no-viewer` skips it). |
 | `NAME.vox` | `--vox`: MagicaVoxel model. |
 

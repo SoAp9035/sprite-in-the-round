@@ -16,11 +16,11 @@ AI "pixel art" is usually all of these at once.
 ## Default: `scripts/pixel_grid.py`
 
 ```bash
-uv run scripts/pixel_grid.py shot.png -o art.png                       # detect everything
-uv run scripts/pixel_grid.py shot.png -o art.png --size 64x64          # the art is known to be 64x64
-uv run scripts/pixel_grid.py shot.png -o art.png --crop 200,40,470,465 # cut away UI first
-uv run scripts/pixel_grid.py sheet.png -o views.png --split            # one PNG per drawing
-uv run scripts/pixel_grid.py walk.png -o pose.png --split --pixel 1 --cell-size 24x24
+uv run "$SKILL/scripts/pixel_grid.py" shot.png -o art.png                       # detect everything
+uv run "$SKILL/scripts/pixel_grid.py" shot.png -o art.png --size 64x64          # the art is known to be 64x64
+uv run "$SKILL/scripts/pixel_grid.py" shot.png -o art.png --crop 200,40,470,465 # cut away UI first
+uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o views.png --split            # one PNG per drawing
+uv run "$SKILL/scripts/pixel_grid.py" walk.png -o pose.png --split --pixel 1 --cell-size 24x24
 ```
 
 For animation, `--cell-size WxH` cuts full cells from the recovered sheet starting at its top left. The dimensions must tile it exactly. Use `--size` for the entire native canvas or `--pixel 1` for a native input. This mode keeps empty cells and detached pieces by default. Both `file` and `cell_file` refer to the same row/column PNG. See [sheets and animation](sheets-and-animation.md) for pose matching.

@@ -38,7 +38,8 @@
   <div class="grp">
     <button id="spinBtn" title="Space">Pause</button>
     <button id="exportBtn" title="Export 16-direction PNG sprite sheet">Export 16-dir</button>
-    <button id="recBtn" title="Record a seamless 360° turntable WebM video">Record 360°</button>
+    <button id="recBtn" aria-pressed="false">Record 360°</button>
+    <button id="saveBtn" hidden>Stop and save</button>
     <label class="btn" for="file">Load PNG</label><input id="file" type="file" accept="image/png">
   </div>
 </header>
@@ -504,7 +505,7 @@ $('exportBtn').onclick = () => {
   const a = document.createElement('a'); a.download = baseName + '_dirs16.png'; a.href = out.toDataURL('image/png'); a.click();
 };
 
-// One-click seamless 360° turntable WebM recording
+// Record one full turn and an integer number of animation cycles.
 function recordTiming(frames, fps, animate) {
   if (frames <= 1 || !animate) return { dur: 5000, cycles: 0 };
   const cycleSec = frames / fps;
@@ -512,24 +513,39 @@ function recordTiming(frames, fps, animate) {
   return { dur: Math.round(cycles * cycleSec * 1000), cycles };
 }
 
-function stopRec(cancelled) {
+function setMode(next, recording = false) {
+  mode = next;
+  document.querySelectorAll('button[data-mode]').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.mode === mode);
+    b.disabled = recording;
+  });
+}
+
+$('saveBtn').onclick = () => stopRec('partial');
+
+function stopRec(result) {
   if (!activeRec) return;
-  const rec = activeRec; activeRec = null; rec.cancelled = cancelled;
+  const rec = activeRec; activeRec = null; rec.result = result;
   if (rec.recorder.state !== 'inactive') rec.recorder.stop();
-  mode = rec.prevMode;
+  $('saveBtn').hidden = true;
+  setMode(rec.prevMode);
   fitZoom();
   spinning = rec.wasSpinning; $('spinBtn').textContent = spinning ? 'Pause' : 'Play';
   $('recBtn').textContent = 'Record 360°'; $('recBtn').setAttribute('aria-pressed', 'false');
 }
 
 $('recBtn').onclick = () => {
-  if (activeRec) { stopRec(true); return; }
+  if (activeRec) { stopRec('cancel'); return; }
   if (!vols.length) return;
   const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
     .find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   if (!mime || !HTMLCanvasElement.prototype.captureStream) { alert('Video recording is not supported in this browser.'); return; }
+  const { dur, cycles } = recordTiming(NF, playbackFps(), $('play').checked);
+  if (!Number.isFinite(dur) || !dur) { alert('Choose a different FPS for recording.'); return; }
+  if (dur > 10000 && !confirm(`A full animation cycle takes ${Math.ceil(dur / 1000)} seconds. Record it?\n` +
+      'For a 5-second turn of one pose, cancel and uncheck Animate.')) return;
   const prevMode = mode;
-  mode = 'turntable';
+  setMode('turntable', true);
   fitZoom();
   drawCurrent();
   const pad = 20, rw = ((cv.width + pad * 2 + 1) & ~1) || 320, rh = ((cv.height + pad * 2 + 1) & ~1) || 320;
@@ -537,18 +553,20 @@ $('recBtn').onclick = () => {
   const rctx = rcv.getContext('2d'); rctx.imageSmoothingEnabled = false;
   const chunks = [], stream = rcv.captureStream(60);
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
-  const { dur, cycles } = recordTiming(NF, playbackFps(), $('play').checked);
-  const rec = { recorder, cancelled: false, prevMode, wasSpinning: spinning, startAng: ang, startFrame: framePos, t0: performance.now() };
+  const rec = { recorder, prevMode, wasSpinning: spinning, startAng: ang, startFrame: framePos, t0: performance.now() };
   activeRec = rec; spinning = false; $('spinBtn').textContent = 'Play'; $('recBtn').setAttribute('aria-pressed', 'true');
   recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
     stream.getTracks().forEach(tr => tr.stop());
-    if (rec.cancelled || !chunks.length) return;
+    if (!rec.result || rec.result === 'cancel' || !chunks.length) return;
     const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
-    const a = document.createElement('a'); a.download = `${baseName}_360.${mime.includes('mp4') ? 'mp4' : 'webm'}`; a.href = url; a.click();
+    const a = document.createElement('a');
+    a.download = `${baseName}_${rec.result}.${mime.includes('mp4') ? 'mp4' : 'webm'}`;
+    a.href = url; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
   recorder.start();
+  $('saveBtn').hidden = false;
   (function step(now) {
     if (activeRec !== rec) return;
     const u = Math.max(0, Math.min(1, (now - rec.t0) / dur));
@@ -559,16 +577,15 @@ $('recBtn').onclick = () => {
     rctx.fillRect(0, 0, rw, rh);
     rctx.imageSmoothingEnabled = false;
     rctx.drawImage(cv, Math.round((rw - cv.width) * 0.5), Math.round((rh - cv.height) * 0.5));
-    $('recBtn').textContent = `Rec ${Math.round(u * 100)}%`;
-    if (u >= 1) stopRec(false); else requestAnimationFrame(step);
+    $('recBtn').textContent = `Cancel (${Math.floor(u * 100)}%)`;
+    if (u >= 1) stopRec('360'); else requestAnimationFrame(step);
   })(performance.now());
 };
 
 document.querySelectorAll('button[data-mode]').forEach(b => b.onclick = () => {
   const changeHeight = (mode === 'exploded') !== (b.dataset.mode === 'exploded');
-  mode = b.dataset.mode; phase = 0;
+  setMode(b.dataset.mode); phase = 0;
   if (changeHeight) fitZoom();
-  document.querySelectorAll('button[data-mode]').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
 $('spinBtn').onclick = () => { spinning = !spinning; $('spinBtn').textContent = spinning ? 'Pause' : 'Play'; };
 $('ag').oninput = () => { spinning = false; $('spinBtn').textContent = 'Play'; ang = (+$('ag').value) * Math.PI / 180; };

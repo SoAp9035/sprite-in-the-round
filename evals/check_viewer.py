@@ -144,9 +144,48 @@ class ViewerTests(unittest.TestCase):
         self.assertNotEqual(turn_zoom, exploded_zoom)
         page.click("#recBtn")
         capture_zoom = page.input_value("#zm")
+        self.assertEqual(page.get_attribute('[data-mode="turntable"]', "aria-pressed"), "true")
+        self.assertTrue(page.is_disabled('[data-mode="scan"]'))
         page.click("#recBtn")  # cancel
         self.assertEqual(capture_zoom, turn_zoom)
         self.assertEqual(page.input_value("#zm"), exploded_zoom)
+        self.assertEqual(page.get_attribute('[data-mode="exploded"]', "aria-pressed"), "true")
+        self.assertTrue(page.is_enabled('[data-mode="scan"]'))
+
+    def test_long_recording_can_be_declined_or_saved_early(self):
+        self.open_viewer(self.anim)
+        page = self.page
+        page.click('[data-mode="scan"]')
+        page.fill("#fps", "0.05")
+        with page.expect_event("dialog") as warning:
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.click("#recBtn")
+        self.assertIn("60 seconds", warning.value.message)
+        self.assertEqual(page.get_attribute('[data-mode="scan"]', "aria-pressed"), "true")
+        self.assertTrue(page.is_hidden("#saveBtn"))
+
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.click("#recBtn")
+        page.wait_for_function("document.querySelector('#recBtn').textContent !== 'Cancel (0%)'")
+        with page.expect_download() as download:
+            page.click("#saveBtn")
+        self.assertIn("_partial.", download.value.suggested_filename)
+        self.assertGreater(download.value.path().stat().st_size, 0)
+        self.assertTrue(page.is_hidden("#saveBtn"))
+        self.assertEqual(page.get_attribute('[data-mode="scan"]', "aria-pressed"), "true")
+
+    def test_paused_pose_completes_a_turn_even_at_low_fps(self):
+        self.open_viewer(self.anim)
+        page = self.page
+        page.uncheck("#play")
+        page.fill("#fps", "0.05")
+        page.click('[data-mode="exploded"]')
+        with page.expect_download(timeout=10000) as download:
+            page.click("#recBtn")
+        self.assertIn("_360.", download.value.suggested_filename)
+        self.assertGreater(download.value.path().stat().st_size, 0)
+        self.assertEqual(page.get_attribute('[data-mode="exploded"]', "aria-pressed"), "true")
+        self.assertTrue(page.is_enabled('[data-mode="scan"]'))
 
     def test_resize_defers_auto_fit_until_recording_stops(self):
         page = self.page

@@ -750,7 +750,7 @@ def layout(boxes, canvas=None):
         v = np.array([b[k] for b in boxes], float)
         if v.max() > 2 * v.min():
             return row, col, None
-    pitch, start = [], []
+    pitch, start, notes = [], [], []
     yc = np.array([b[1] + b[3] / 2 for b in boxes])
     for axis, (idx, centre, k) in enumerate(((col, xc, nc), (row, yc, nr))):
         c = np.array([centre[idx == i].mean() for i in range(k)])
@@ -760,16 +760,40 @@ def layout(boxes, canvas=None):
             continue
         dif = np.diff(c)
         p = float(np.median(dif))
-        # A one-pixel sway can bias the median. Check the fitted pitch across
-        # the whole row or column so margins don't introduce cumulative drift.
+        # Sway can bias the median gap, while steady motion can bias even
+        # the fitted slope. In a strip the short side is independent evidence
+        # for square cells, with or without an outer margin.
         if canvas and canvas[axis] % k == 0:
             step = canvas[axis] // k
             positions = np.arange(k) - (k - 1) / 2
             slope = (positions @ c) / (positions @ positions)
-            if (abs(slope - step) < 0.5
-                    and np.abs(dif - step).max() <= max(2, 0.15 * step)
+            fits = (np.abs(dif - step).max() <= max(2, 0.15 * step)
                     and all(i * step <= b[axis] and b[axis] + b[axis + 2] <= (i + 1) * step
-                            for b, i in zip(boxes, idx))):
+                            for b, i in zip(boxes, idx)))
+            use_canvas = abs(slope - step) < 0.5
+            if min(nr, nc) == 1 and p != step:
+                cross = canvas[1 - axis]
+                margin = canvas[axis] - k * p
+                if np.ptp(dif) == 0:
+                    # Equal gaps can mean steady motion or stationary drawings
+                    # with margins. Look for a centred first/last cell vs
+                    # balanced padding around the entire strip.
+                    left, right = c[0], canvas[axis] - c[-1]
+                    if left == right:
+                        use_canvas = False
+                    elif step / 2 in (left, right) or cross == step:
+                        use_canvas = True
+                elif cross == step:
+                    use_canvas = True
+                elif margin > 0 and cross in (p, p + margin):
+                    use_canvas = False
+            if p != step:
+                direction = ("Horizontal", "Vertical")[axis]
+                chosen = step if fits and use_canvas else p
+                notes.append(f"{direction} spacing is ambiguous. The canvas suggests {step} px, "
+                             f"drawing centres suggest {p:g} px. Using {chosen:g} px may change motion. "
+                             "Crop outer margins and pass --cell-size WxH for exact registration.")
+            if fits and use_canvas:
                 pitch.append(step)
                 start.append(0)
                 continue
@@ -778,7 +802,7 @@ def layout(boxes, canvas=None):
         pitch.append(p)
         # Round the origin once so an odd integer pitch never alternates by 1 px.
         start.append(round(float(c[0] - p / 2)))
-    return row, col, {"rows": nr, "cols": nc, "pitch": pitch, "start": start}
+    return row, col, {"rows": nr, "cols": nc, "pitch": pitch, "start": start, "notes": notes}
 
 
 def drawings(mask, reach=4, min_share=0.15, small=0.25):
@@ -896,6 +920,9 @@ def guess_views(sizes):
 
 def _distinct_view_sizes(sizes):
     """Nearly uniform frames give no evidence for choosing a top view."""
+    # Nearly square poses can match every orthographic dimension by chance.
+    if all(max(w, h) <= 1.2 * min(w, h) for w, h in sizes):
+        return False
     ws = [w for w, _ in sizes]
     hs = [h for _, h in sizes]
     return max(ws) > 1.06 * min(ws) or max(hs) > 1.06 * min(hs)
@@ -1328,6 +1355,7 @@ def main():
                 d["view_guess"] = guess[i - 1]
             rep["drawings"].append(d)
         if grid:
+            rep["notes"].extend(grid["notes"])
             # one box per cell, the same size and at the same place in every cell, so frames cut
             # from it keep their registration (walk bob, a tail swinging past the body's box)
             cx = lambda c: 0 if grid["pitch"][0] is None else int(round(grid["start"][0] + c * grid["pitch"][0]))

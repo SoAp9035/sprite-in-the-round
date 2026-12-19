@@ -288,6 +288,19 @@ class SheetTests(unittest.TestCase):
                     np.testing.assert_array_equal(cells[4, :, i], render(frame, 0))
                 self.assertAlmostEqual(elapsed, 375, delta=5)
 
+    def test_fixed_gif_fastest_browser_delay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "flash_slices.png"
+            save_sheet([posts(2), posts(3)], sheet)
+            cmd = [sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--scale", "1"]
+            files = json.loads(subprocess.check_output(cmd + ["--gif-angle", "0", "--fps", "50"]))["files"]
+            with Image.open(files["gif"]) as gif:
+                self.assertEqual(gif.n_frames, 2)
+                for i in range(2):
+                    gif.seek(i)
+                    self.assertEqual(gif.info["duration"], 20)
+            subprocess.check_output(cmd + ["--fps", "60"])
+
     def test_unequal_frames_are_rejected_before_packing(self):
         with tempfile.TemporaryDirectory() as directory:
             sheet = Path(directory) / "bad.png"
@@ -301,7 +314,7 @@ class SheetTests(unittest.TestCase):
             sheet = Path(directory) / "pole_slices.png"
             save_sheet(posts(2), sheet)
             for option in ("--spacing nan", "--ppm inf", "--outline zzzzzz", "--slice-width 6",
-                           "--gif-angle nan", "--gif-angle 0 --fps 101",
+                           "--gif-angle nan", "--gif-angle 0 --fps 60", "--gif-angle 0 --fps 0.001",
                            "--count 0", "--frames 0", "--count 12 --slice-width 12"):
                 run = subprocess.run([sys.executable, str(SCRIPTS / "stack.py"), str(sheet), *option.split()],
                                      capture_output=True, text=True)

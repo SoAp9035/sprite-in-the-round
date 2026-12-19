@@ -2,7 +2,7 @@
 
 Self-contained technical reference for building sprite-stacked fake-3D pixel art, slicing orthographic views, integrating live stacks or direction sheets into a 2D game, and configuring pixel-perfect rendering so stacked sprites stay crisp on whole pixels.
 
-Adapted for agent execution from SpriteCook's sprite stacking, pixel-perfect rendering, sprite-stack generator, and top-down tileset guides. Run commands from the skill directory. Use this guide with the bundled scripts (`scripts/pixel_grid.py`, `scripts/voxlib.py`, `scripts/stack.py`).
+Adapted for agent execution from SpriteCook's sprite stacking, pixel-perfect rendering, sprite-stack generator, and top-down tileset guides. Run commands beside the project inputs with `SKILL` set to the absolute skill directory. Use this guide with the bundled scripts (`scripts/pixel_grid.py`, `scripts/voxlib.py`, `scripts/stack.py`).
 
 ## 1. Core technique and geometry
 
@@ -48,7 +48,7 @@ When asked to add sprite stacking to an existing game:
 3. **Acquire art (cheapest option first).** If an object has no slice sheet yet, select a source consistent with the requested asset:
    1. **Existing voxel model:** Export horizontal layers as a slice sheet from a voxel editor (such as MagicaVoxel `.vox`). Best when the object has complex holes, interiors, or overhangs.
    2. **Build/carve from views with this skill:** Use `scripts/pixel_grid.py` + `scripts/voxlib.py` + `scripts/stack.py` to carve from orthographic views (`top`, `side`, `front`, `back`), `lathe` round props (`top` + `side`, or `side` alone), or assemble from primitives (`references/build-volume.md`).
-   3. **Draw or generate missing views:** Draw compact views as character grids (`references/making-views.md`), or—if an image-generation tool/MCP is available in the session—generate a 2×2 orthographic model sheet and clean it with `scripts/pixel_grid.py --split`.
+   3. **Draw or generate missing views:** Draw compact views as character grids (`references/making-views.md`), or—if an image-generation tool/MCP is available in the session—generate a 2×2 orthographic model sheet and clean it with `uv run "$SKILL/scripts/pixel_grid.py" sheet.png --split`.
 
 ## 3. Authoring and generating four orthographic views
 

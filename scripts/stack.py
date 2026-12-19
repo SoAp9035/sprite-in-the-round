@@ -525,7 +525,7 @@ def main():
     ap.add_argument("--emissive", action="store_true", help="write a matching auto-emissive mask slice strip (NAME_emissive.png)")
     ap.add_argument("--gif", action="store_true", help="write a turntable GIF")
     ap.add_argument("--gif-angle", type=float, metavar="DEG",
-                    help="write a fixed-camera GIF at --fps, clockwise degrees from front. Add --gif for both GIFs")
+                    help="write a fixed-camera GIF at --fps (max 50), clockwise degrees from front. Add --gif for both GIFs")
     ap.add_argument("--viewer", action="store_true", help=argparse.SUPPRESS)   # default now; kept for old commands
     ap.add_argument("--no-viewer", action="store_true", help="skip the drag-to-turn HTML viewer")
     ap.add_argument("--vox", action="store_true", help="write a MagicaVoxel .vox")
@@ -546,8 +546,9 @@ def main():
         fail("choose either --count or --slice-width")
     if any(v is not None and not math.isfinite(v) for v in (a.squash, a.spacing, a.height, a.ppm, a.fps, a.gif_angle)):
         fail("camera, scale and frame rate must be finite")
-    if a.gif_angle is not None and not 100 / 65535 <= a.fps <= 100:
-        fail("--gif-angle needs a GIF frame delay of 1 to 65535 centiseconds. Adjust --fps.")
+    # Browsers can stretch a 10 ms GIF frame to 100 ms. Keep every delay >= 20 ms.
+    if a.gif_angle is not None and not 100 / 65535 <= a.fps <= 50:
+        fail("--gif-angle needs --fps at most 50 and frame delays of 2 to 65535 centiseconds.")
     if not os.path.isfile(a.sheet):
         fail(f"no such file: {a.sheet}")
     im = Image.open(a.sheet)

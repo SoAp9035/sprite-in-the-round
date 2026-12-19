@@ -47,9 +47,22 @@ class PixelGridTests(unittest.TestCase):
                 with self.subTest(vertical=vertical, padding=padding):
                     self.check_offsets(vertical, padding, offsets)
 
-    def check_offsets(self, vertical, padding, expected):
+    def test_inferred_grid_warns_on_conflicting_spacing(self):
+        for vertical in (False, True):
+            for padding, offsets in ((6, [0, 2, 2, 2]), (4, [0, 1, 2, 3])):
+                with self.subTest(vertical=vertical, padding=padding):
+                    report = self.check_offsets(vertical, padding, offsets)
+                    self.assertTrue(any("spacing" in note and "--cell-size" in note
+                                        for note in report["notes"]))
+
+    def test_rectangular_strip_distinguishes_drift_from_balanced_margins(self):
+        self.check_offsets(False, 4, [0, 1, 2, 3], cross=20)
+        self.check_offsets(False, 6, [0, 0, 0, 0], cross=25)
+        self.check_offsets(False, 6, [0, 2, 2, 2], cross=28)
+
+    def check_offsets(self, vertical, padding, expected, cross=24):
         length = 88 + 2 * padding
-        sheet = Image.new("RGBA", (24, length) if vertical else (length, 24))
+        sheet = Image.new("RGBA", (cross, length) if vertical else (length, cross))
         with Image.open(HERE / "files" / "mushroom.png") as sprite:
             for i, delta in enumerate(expected):
                 pos = 24 * i + padding + delta
@@ -66,6 +79,18 @@ class PixelGridTests(unittest.TestCase):
                 with Image.open(cell["cell_file"]) as im:
                     offsets.append(im.getbbox()[1 if vertical else 0])
             self.assertEqual(offsets, expected)
+            return report
+
+    def test_nearly_square_walk_frames_keep_cells(self):
+        sheet = Image.new("RGBA", (96, 24))
+        for i, w in enumerate([16, 18, 16, 16]):
+            x = 24 * i + (24 - w) // 2
+            sheet.paste((10, 20, 30, 255), (x, 4, x + w, 20))
+        report, _ = self.recover(sheet, "--split", "--pixel", "1")
+        self.assertEqual(len(report["drawings"]), 4)
+        for drawing in report["drawings"]:
+            self.assertIn("cell_file", drawing)
+            self.assertNotIn("view_guess", drawing)
 
     def test_split_keeps_view_hints_for_imperfect_model_sheets(self):
         for n in (3, 4):

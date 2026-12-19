@@ -4,11 +4,11 @@ A character sheet holds what a single sprite can't: the back, the sides and how 
 
 ## Reading the sheet
 
-If the source has known 24×24 cells, use `uv run scripts/pixel_grid.py sheet.png -o cat.png --split --cell-size 24x24`. Substitute the native cell size. Each `cell_file` keeps the full cell including padding and empty frames. The grid starts at the recovered image origin and must tile it exactly. Crop margins first.
+If the source has known 24×24 cells, use `uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o cat.png --split --cell-size 24x24`. Substitute the native cell size. Each `cell_file` keeps the full cell including padding and empty frames. The grid starts at the recovered image origin and must tile it exactly. Crop margins first.
 
-For unknown layouts, `pixel_grid.py sheet.png -o cat.png --split` writes one file per drawing with its `row` and `col`. When the drawings sit on a regular grid, the JSON also has `grid` and a `cell_file` per drawing (`cat_r2c3.png`). Use cell files for animation and tight crops (`cat_7.png`) for single views. An ambiguous model sheet can have both cell files and tentative `view_guess` labels. Check the features before assigning views.
+For unknown layouts, `uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o cat.png --split` writes one file per drawing with its `row` and `col`. When the drawings sit on a regular grid, the JSON also has `grid` and a `cell_file` per drawing (`cat_r2c3.png`). Use cell files for animation and tight crops (`cat_7.png`) for single views. An ambiguous model sheet can have both cell files and tentative `view_guess` labels. Check the features before assigning views.
 
-Automatic splitting uses the canvas pitch only when the sheet divides evenly and the drawing centres support that spacing across the entire row or column. Otherwise it estimates the pitch from nearby centres. Check a fixed landmark across frames. If the poses sway and the sheet has outer margins, crop those margins and pass `--cell-size` for reliable registration.
+Automatic splitting compares evenly divided canvas cells with the spacing between drawing centres. For a single strip, the short side also gives a clue to the size of square cells. If the estimates disagree, `notes` reports both values and the spacing used. Motion and outer margins can look alike. Check a fixed landmark across frames, crop any outer margins and pass `--cell-size` for reliable registration.
 
 Then look at the sheet and decide what each row and column is:
 - **Rows are usually directions, columns animation frames**, but some sheets put directions in columns and frames in rows.
@@ -58,7 +58,7 @@ The art is usually already shaded, so use `shade` lightly or not at all.
 
 ## Animation
 
-An animated stack is one slice sheet per frame, all the same size, stacked as rows: `save_sheet([vol0, vol1, ...], "cat_walk_slices.png")`, then `stack.py cat_walk_slices.png --fps 8 --gif` (the sheet remembers its slice and frame counts). The preview shows the first 12 frames at 8 turns each, the GIF plays while it turns, the viewer plays it, and `--dirs` lays facings out in rows and frames in columns.
+An animated stack is one slice sheet per frame, all the same size, stacked as rows: `save_sheet([vol0, vol1, ...], "cat_walk_slices.png")`, then `uv run "$SKILL/scripts/stack.py" cat_walk_slices.png --fps 8 --gif` (the sheet remembers its slice and frame counts). The preview shows the first 12 frames at 8 turns each, the GIF plays while it turns, the viewer plays it, and `--dirs` lays facings out in rows and frames in columns.
 
 Ways to get the frames. Choose by how well the sheet's directions agree, and mix them freely.
 - **Carve every frame** from frame k of each direction. Pass cell files and `aligned=True` so every frame carves in the same box, then `trim(frames)` crops them together. This is quick when the directions are in sync and close to orthographic. Views drawn separately can disagree: a leg forward in the side view but tucked up in the front view comes out short or missing.
@@ -72,7 +72,7 @@ Keep frames steady:
 - Keep one palette across frames.
 - Check the frame rows in the preview: anything that pops in for one frame and out the next will flicker in the game.
 
-For a fixed camera, run `uv run scripts/stack.py cat_walk_slices.png --dirs 16 --gif-angle 0 --fps 8`. This writes one GIF cycle facing the front and a transparent PNG of all directions. In the viewer, pause the turntable and drag **Frame** to compare poses at the same angle. **Animate** resumes pose playback independently of the turntable. Multi-frame sheets export 2D assets and optionally a VOX per pose. Save one pose separately to export a static GLB or OBJ.
+For a fixed camera, run `uv run "$SKILL/scripts/stack.py" cat_walk_slices.png --dirs 16 --gif-angle 0 --fps 8`. This writes one GIF cycle facing the front and a transparent PNG of all directions. In the viewer, pause the turntable and drag **Frame** to compare poses at the same angle. **Animate** resumes pose playback independently of the turntable. Multi-frame sheets export 2D assets and optionally a VOX per pose. Save one pose separately to export a static GLB or OBJ.
 
 ## Engines
 
