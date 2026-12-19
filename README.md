@@ -4,34 +4,40 @@
 
 **Turn pixel-art sprites into 3D models with your AI agent.**
 
-Give an agent a sprite, an object turnaround or a directional character sheet.<br />
-It builds a coloured voxel volume and delivers a **GLB**, an **OBJ**, a slice sheet, a PNG preview and an HTML viewer.
+<img src="docs/examples/turntables.gif" width="900" alt="Four pixel-art views of a monster truck, a mushroom cottage and an arcade cabinet beside their rotating 3D models.">
+
+**GPT-6.2 Sol (low effort)** used this skill to build each model from the four drawings on its left.<br />
+<sub>The turntables show the exported GLBs in Blender.</sub>
 
 ![Agent Skill](https://img.shields.io/badge/Agent_Skill-SKILL.md-6e56cf?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab?style=flat-square&logo=python&logoColor=white)
 ![Exports](https://img.shields.io/badge/exports-GLB_·_OBJ_·_VOX_·_slices-2f855a?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555?style=flat-square)](LICENSE)
 
-[Quick Start](#quick-start) · [What's Inside](#whats-inside) · [Examples](#usage-examples) · [Compatibility](#compatibility) · [Contributing](#contributing)
+[Example files](#example-files) · [Quick Start](#quick-start) · [What's Inside](#whats-inside) · [Usage Examples](#usage-examples) · [Compatibility](#compatibility) · [Contributing](#contributing)
 
 </div>
 
 ---
 
+## Example files
+
+| Model (GLB) | Details to look for | Pixel art | Editable layers |
+|---|---|---|---|
+| [**Monster truck**](docs/examples/monster-truck.glb) | Separate tyres, exposed axles and a recessed bed | [Four views](docs/examples/monster-truck_views.png) | [40 slices](docs/examples/monster-truck_slices.png) |
+| [**Mushroom cottage**](docs/examples/mushroom-cottage.glb) | Spots wrapping around the cap and an open chimney | [Four views](docs/examples/mushroom-cottage_views.png) | [40 slices](docs/examples/mushroom-cottage_slices.png) |
+| [**Arcade cabinet**](docs/examples/arcade-cabinet.glb) | Recessed screen, raised joystick and buttons | [Four views](docs/examples/arcade-cabinet_views.png) | [49 slices](docs/examples/arcade-cabinet_slices.png) |
+
+[Watch the truck drift](#a-monster-truck-for-an-arcade-racer) and download the 16-direction sprite sheets for a 2D racer.
+
 ## Introduction
 
-`sprite-in-the-round` is an [Agent Skill](SKILL.md): a folder of instructions, reference guides and Python helpers that teaches an AI agent how to turn 2D pixel art into a static 3D model.
+`sprite-in-the-round` is an [Agent Skill](SKILL.md) that teaches an AI agent how to turn 2D pixel art into a static 3D model. Give it a sprite, an object turnaround or a directional character sheet. By default you get a **GLB**, an **OBJ**, a slice sheet, a PNG preview and an offline HTML viewer.
 
 The agent builds the shape as **horizontal pixel layers**. The same layers work two ways:
 
 - as a **solid mesh** you can open in Blender or import into a game engine, and
 - as a **sprite stack** for fake-3D turning in a 2D game.
-
-<p align="center">
-  <img src="docs/pipeline.gif" width="855" alt="Pipeline: an input sprite goes through pixel_grid.py (native pixels), voxlib.py (horizontal slices) and stack.py (a turning stack exported as GLB, OBJ, VOX and GIF)">
-  <br />
-  <sub>The car from <code>evals/files</code>, run through each step. <code>stack.py</code> writes GLB + OBJ, a PNG preview and an HTML viewer, plus optional direction sheets, a GIF and <code>.vox</code> for sprite stacking.</sub>
-</p>
 
 **What works best as input**
 
@@ -123,6 +129,33 @@ evals/check_viewer.py   optional Chrome tests for the offline viewer
 
 ## Usage Examples
 
+### A monster truck for an arcade racer
+
+<p align="center">
+  <img src="docs/examples/monster-truck-drift.webp" width="900" alt="A blue monster truck with a flame-painted hood countersteers around a traffic cone, trailing two plumes of tyre smoke.">
+</p>
+
+Watch the front wheels steer into the slide. For this **50 fps** demo, we separated the wheels from the [40 voxel layers](docs/examples/monster-truck_slices.png) and animated the truck in Blender. The [downloadable GLB](docs/examples/monster-truck.glb) is static.
+
+For a 2D racer, the skill can render the same layers from 16 directions. Attach the [truck drawings](docs/examples/monster-truck_views.png) and try this prompt.
+
+> Can you turn these four views into a 3D monster truck for my game? Keep the flames and chunky tyres, with daylight under the truck and between the wheels. I'd like a GLB and 16 directions for my arcade racer. Angle the camera so I can see both the hood and the wheels.
+
+| Download | Cell size | Camera settings |
+|---|---|---|
+| [Angled view](docs/examples/monster-truck-angled_dirs16.png) | 85 × 79 px | `--squash 0.5 --spacing 0.87` |
+| [Straight down](docs/examples/monster-truck_dirs16.png) | 85 × 85 px | `--squash 1 --spacing 0` |
+
+Both transparent sheets have two rows of eight sprites. Read left to right, starting with the truck facing right. Each step turns it 22.5° clockwise.
+
+To export the angled sheet and try the interactive viewer, run this from the repository root.
+
+```bash
+uv run scripts/stack.py docs/examples/monster-truck_slices.png -o out/truck --dirs 16 --squash 0.5 --spacing 0.87
+```
+
+Open `out/truck/monster-truck_viewer.html`. Drag to rotate the truck or switch to **Exploded** to see how the layers fit together.
+
 ### Prompts
 
 Adapted from the skill's [evals](evals/evals.json):
@@ -136,6 +169,10 @@ Adapted from the skill's [evals](evals/evals.json):
 | *"I need a street lamp for my top-down sprite-stacking game, about 40 px tall, and the same lamp as an .obj for Blender."* | A slice sheet for the game plus GLB and OBJ |
 
 ### Under the hood
+
+<p align="center">
+  <img src="docs/pipeline.gif" width="855" alt="The car from evals/files goes through grid recovery, horizontal slicing and sprite stacking.">
+</p>
 
 The agent runs commands like these from the skill directory.
 
