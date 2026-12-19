@@ -4,7 +4,7 @@
 
 **Turn pixel-art sprites into 3D models with your AI agent.**
 
-<img src="docs/examples/turntables.gif" width="900" alt="Four pixel-art views of a monster truck, a mushroom cottage and an arcade cabinet beside their rotating 3D models.">
+<img src="docs/examples/turntables.webp" width="900" alt="Four pixel-art views of a monster truck, a mushroom cottage and an arcade cabinet beside their rotating 3D models.">
 
 GPT-6.2 Sol used this skill at low reasoning effort to build each model from the four drawings on the left.<br />
 <sub>Blender rendered the turntables from the exported GLB files.</sub>
@@ -140,7 +140,7 @@ evals/check_viewer.py   optional Chrome tests for the offline viewer
   <img src="docs/examples/monster-truck-drift.webp" width="900" alt="A blue monster truck with a flame-painted hood countersteers around a traffic cone, trailing two plumes of tyre smoke.">
 </p>
 
-We separated the wheels from the [40 layers](docs/examples/monster-truck_slices.png) so the front wheels could steer into the slide. We animated the truck in Blender at 50 frames per second. The [downloadable GLB](docs/examples/monster-truck.glb) is static.
+We separated the wheels from the [40 layers](docs/examples/monster-truck_slices.png) so the front wheels could steer into the slide. We animated the truck in Blender at 50 frames per second and exported this preview at 25 fps. The [downloadable GLB](docs/examples/monster-truck.glb) is static.
 
 To get 16 directions for a 2D racer, attach the [truck drawings](docs/examples/monster-truck_views.png) and try this prompt.
 
@@ -176,7 +176,7 @@ These examples come from the skill's [test prompts](evals/evals.json).
 ### Run the scripts yourself
 
 <p align="center">
-  <img src="docs/pipeline.gif" width="855" alt="The animation shows how to recover the car's pixel grid, cut the model into horizontal slices and stack the slices.">
+  <img src="docs/pipeline.webp" width="855" alt="The animation shows how to recover the car's pixel grid, cut the model into horizontal slices and stack the slices.">
 </p>
 
 Run these commands beside your input files. Set `SKILL` to the absolute path of the folder containing `SKILL.md`.

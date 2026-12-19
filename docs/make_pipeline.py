@@ -3,7 +3,7 @@
 # requires-python = ">=3.9"
 # dependencies = ["numpy>=1.22", "pillow>=9.1"]
 # ///
-"""Draw docs/pipeline.gif, the README's pipeline banner, from the real car example.
+"""Draw docs/pipeline.webp, the README's pipeline banner, from the real car example.
 
 It runs the skill's own steps on evals/files/car_top.png + car_side.png and shows each result:
 input -> pixel_grid.py -> voxlib.py (exploding slices) -> stack.py (turning stack).
@@ -27,7 +27,6 @@ BG, DOT = (14, 16, 28), (28, 32, 52)
 PANEL, BORDER, BAR = (22, 26, 42), (48, 56, 90), (34, 40, 66)
 TEXT, MUTED, ACCENT = (232, 234, 245), (128, 138, 180), (250, 220, 80)
 OUTLINE, CHECK = (12, 12, 24), ((36, 40, 60), (46, 52, 76))
-KEY = (255, 0, 255)  # transparent corners
 
 FRAMES, MS = 48, 80
 M, PW, PH, GAP, BARH = 15, 186, 291, 27, 27
@@ -155,7 +154,7 @@ def main():
     # rounded pixel corners
     for cx, cy, sxn, syn in [(0, 0, 1, 1), (W - 1, 0, -1, 1), (0, H - 1, 1, -1), (W - 1, H - 1, -1, -1)]:
         for dx, dy in [(0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (0, 2), (0, 3)]:
-            base.putpixel((cx + sxn * dx, cy + syn * dy), KEY + (255,))
+            base.putpixel((cx + sxn * dx, cy + syn * dy), (0, 0, 0, 0))
 
     frames = []
     for f in range(FRAMES):
@@ -185,35 +184,12 @@ def main():
                 fd.rectangle([ax + 3 + j * 6, ay + 3, ax + 5 + j * 6, ay + 5], fill=ACCENT if lit else BORDER)
             for r in range(3):
                 fd.rectangle([ax + 18 + r * 3, ay - 3 + r * 3, ax + 20 + r * 3, ay + 11 - r * 3], fill=ACCENT)
-        frames.append(fr.convert("RGB"))
+        frames.append(fr)
 
-    # one shared palette, KEY = transparent
-    colours = set()
-    for fr in frames:
-        colours.update(c for _, c in fr.getcolors(W * H))
-    colours = sorted(colours - {KEY})
-    if len(colours) > 255:
-        raise SystemExit(f"{len(colours)} colours, GIF allows 255 + transparency")
-    pal = [KEY] + colours
-    pal_img = Image.new("P", (1, 1))
-    pal_img.putpalette([v for c in pal for v in c] + [0] * 3 * (256 - len(pal)))
-    lut = {c: i for i, c in enumerate(pal)}
-    ps = []
-    for fr in frames:
-        a = np.array(fr)
-        idx = np.zeros(a.shape[:2], np.uint8)
-        flat = a.reshape(-1, 3)
-        keys = flat[:, 0].astype(np.int64) << 16 | flat[:, 1].astype(np.int64) << 8 | flat[:, 2]
-        uniq, inv = np.unique(keys, return_inverse=True)
-        m = np.array([lut[(int(u) >> 16, int(u) >> 8 & 255, int(u) & 255)] for u in uniq], np.uint8)
-        idx = m[inv].reshape(a.shape[:2])
-        p = Image.fromarray(idx, "P")
-        p.putpalette(pal_img.getpalette())
-        ps.append(p)
-    path = os.path.join(ROOT, "docs", "pipeline.gif")
-    ps[0].save(path, save_all=True, append_images=ps[1:], duration=MS, loop=0, transparency=0,
-               disposal=1, optimize=False)
-    print(path, f"{W}x{H}", f"{len(pal)} colours", f"{os.path.getsize(path) // 1024} KB")
+    path = os.path.join(ROOT, "docs", "pipeline.webp")
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=MS, loop=0,
+                   lossless=True, method=5, quality=90)
+    print(path, f"{W}x{H}", f"{os.path.getsize(path) // 1024} KB")
 
 
 if __name__ == "__main__":
