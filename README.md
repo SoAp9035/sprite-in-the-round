@@ -6,15 +6,15 @@
 
 <img src="docs/examples/turntables.gif" width="900" alt="Four pixel-art views of a monster truck, a mushroom cottage and an arcade cabinet beside their rotating 3D models.">
 
-**GPT-6.2 Sol (low effort)** used this skill to build each model from the four drawings on its left.<br />
-<sub>The turntables show the exported GLBs in Blender.</sub>
+GPT-6.2 Sol used this skill at low reasoning effort to build each model from the four drawings on the left.<br />
+<sub>Blender rendered the turntables from the exported GLB files.</sub>
 
 ![Agent Skill](https://img.shields.io/badge/Agent_Skill-SKILL.md-6e56cf?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab?style=flat-square&logo=python&logoColor=white)
 ![Exports](https://img.shields.io/badge/exports-GLB_·_OBJ_·_VOX_·_slices-2f855a?style=flat-square)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555?style=flat-square)](LICENSE)
 
-[Example files](#example-files) · [Quick Start](#quick-start) · [What's Inside](#whats-inside) · [Usage Examples](#usage-examples) · [Compatibility](#compatibility) · [Contributing](#contributing)
+[Example files](#example-files) · [Quick start](#quick-start) · [What's inside](#whats-inside) · [Usage examples](#usage-examples) · [Compatibility](#compatibility) · [Contributing](#contributing)
 
 </div>
 
@@ -22,35 +22,40 @@
 
 ## Example files
 
-| Model (GLB) | Details to look for | Pixel art | Editable layers |
+| GLB model | Details to look for | Pixel art | Editable layers |
 |---|---|---|---|
-| [**Monster truck**](docs/examples/monster-truck.glb) | Separate tyres, exposed axles and a recessed bed | [Four views](docs/examples/monster-truck_views.png) | [40 slices](docs/examples/monster-truck_slices.png) |
-| [**Mushroom cottage**](docs/examples/mushroom-cottage.glb) | Spots wrapping around the cap and an open chimney | [Four views](docs/examples/mushroom-cottage_views.png) | [40 slices](docs/examples/mushroom-cottage_slices.png) |
-| [**Arcade cabinet**](docs/examples/arcade-cabinet.glb) | Recessed screen, raised joystick and buttons | [Four views](docs/examples/arcade-cabinet_views.png) | [49 slices](docs/examples/arcade-cabinet_slices.png) |
+| [Monster truck](docs/examples/monster-truck.glb) | Separate tyres, exposed axles and a recessed bed | [Four views](docs/examples/monster-truck_views.png) | [40 slices](docs/examples/monster-truck_slices.png) |
+| [Mushroom cottage](docs/examples/mushroom-cottage.glb) | Spots wrapping around the cap and an open chimney | [Four views](docs/examples/mushroom-cottage_views.png) | [40 slices](docs/examples/mushroom-cottage_slices.png) |
+| [Arcade cabinet](docs/examples/arcade-cabinet.glb) | Recessed screen, raised joystick and buttons | [Four views](docs/examples/arcade-cabinet_views.png) | [49 slices](docs/examples/arcade-cabinet_slices.png) |
 
 [Watch the truck drift](#a-monster-truck-for-an-arcade-racer) and download the 16-direction sprite sheets for a 2D racer.
 
-## Introduction
+## How it works
 
-`sprite-in-the-round` is an [Agent Skill](SKILL.md) that teaches an AI agent how to turn 2D pixel art into a static 3D model. Give it a sprite, an object turnaround or a directional character sheet. By default you get a **GLB**, an **OBJ**, a slice sheet, a PNG preview and an offline HTML viewer.
+The [skill](SKILL.md) guides your agent through building a model one horizontal layer at a time. Each layer is a slice of pixel art. You can edit the slices in a single PNG called a slice sheet.
 
-The agent builds the shape as **horizontal pixel layers**. The same layers work two ways:
+For a static 3D model, the agent exports a solid mesh in GLB and OBJ formats. By default, you also get the slice sheet, a PNG preview and an offline HTML viewer.
 
-- as a **solid mesh** you can open in Blender or import into a game engine, and
-- as a **sprite stack** for fake-3D turning in a 2D game.
+For a 2D game, you can rotate and draw the slices as a sprite stack at runtime. You can also ask the agent to render a sprite sheet with one image per direction.
 
-**What works best as input**
-
-| Input | How the agent uses it |
+| What you provide | How the agent builds the model |
 |---|---|
-| **Object model sheet** | Top, side, front and back at the same scale give the most information. Two or three views can be enough. |
-| **Character sheet** | Matching poses from several directions, sculpted part by part. |
-| **A single sprite** | Works too. Depth, top and back details are inferred. |
-| **Only a description** | The agent draws the views itself or builds from primitives. |
+| Object views | The agent combines top, side, front and back views at the same scale. Two or three views may be enough. |
+| Character sheet | The agent uses the same pose drawn from several directions to sculpt each body part. |
+| Single sprite | The agent estimates the depth and fills in details on the hidden sides. |
+| Description | The agent draws the missing views or builds the model out of basic shapes. |
 
-## Quick Start
+## Quick start
 
-**1. Install the skill.** For a small project install, use a sparse checkout. This keeps the demo media and tests out of your project.
+### Install the skill
+
+Open your project and paste this prompt into your agent.
+
+```text
+Set up the sprite-in-the-round skill locally for this project. We use uv. https://github.com/SoAp9035/sprite-in-the-round
+```
+
+To install it yourself, run these commands in your project directory. The sparse checkout skips the examples and tests.
 
 ```bash
 SKILL="$PWD/.agents/skills/sprite-in-the-round"
@@ -58,70 +63,68 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/SoAp9035/spri
 git -C "$SKILL" sparse-checkout set assets references scripts
 ```
 
-For all projects, set `SKILL="$HOME/.agents/skills/sprite-in-the-round"` instead. For Claude Code you can use `.claude/skills/`. Keep the folder name `sprite-in-the-round`.
+To install the skill for all projects, set `SKILL="$HOME/.agents/skills/sprite-in-the-round"` before you clone the repository. For Claude Code, you can replace `.agents` with `.claude` in either path. Keep the folder name `sprite-in-the-round`. If your agent looks elsewhere for skills, point it at [SKILL.md](SKILL.md).
 
-For the full repository including the examples, use the Skills CLI with Node.js 22.20+.
+To include the examples, install the full repository with the Skills command-line tool. This requires Node.js 22.20 or later.
 
 ```bash
 npx skills add SoAp9035/sprite-in-the-round
 ```
 
-Add `-g` to install for your user. To use the CLI with a lightweight copy, make the sparse checkout above in a separate folder and run `npx skills add "$SKILL"` from your project.
+Add `-g` to install for all projects. To use the same tool without the examples, make the sparse checkout outside your project. Then run `npx skills add "$SKILL"` in your project directory.
 
-| Agent | Location |
-|---|---|
-| Claude Code | `~/.claude/skills/sprite-in-the-round` or `<project>/.claude/skills/` |
-| Clients following the cross-client convention | `~/.agents/skills/sprite-in-the-round` or `<project>/.agents/skills/` |
-| Other agents | Check where they load skills from, or point them at `SKILL.md`. |
+### Set up Python
 
-**2. Have the dependencies available.** The helper scripts need Python 3.9+ with NumPy and Pillow. Grid recovery also uses SciPy and headless OpenCV. With [uv](https://docs.astral.sh/uv/) installed, `uv run "$SKILL/scripts/<name>.py"` installs them automatically from the script headers.
+Use [uv](https://docs.astral.sh/uv/) to manage Python and the script dependencies. `uv run` reads each script's requirements and installs its dependencies in an isolated environment.
 
-**3. Ask your agent.** Attach your art and describe what you need. The skill triggers on requests like *"make this pixel art 3D"*, pixel art to GLB/OBJ, voxel props, sprite stacking, or rotatable pixel art.
+Run these checks to verify that both scripts print their help text.
 
-> [!TIP]
-> The skill works best with an agent that can look at images: it reads views, faces and poses from the art itself.
+```bash
+uv run "$SKILL/scripts/pixel_grid.py" --help
+uv run "$SKILL/scripts/stack.py" --help
+```
 
-## What's Inside
+Both scripts require Python 3.9 or later, NumPy and Pillow. Grid recovery also requires SciPy and headless OpenCV.
 
-### The skill
+### Ask your agent
 
-| | Skill | Description |
-|---|---|---|
-| 🧊 | [**sprite-in-the-round**](SKILL.md) | Build a static, rotatable 3D pixel-art model from a sprite, a 4-view model sheet, a turnaround, a directional character sheet, or just a description. Export it as GLB and OBJ for any 3D tool or engine, or as sprite-stack slices and direction sheets for a 2D game. |
+Attach your art and describe the output you need. For example, "Turn this pixel art into a 3D model I can open in Blender." An agent that can inspect images can identify which way each view faces and match poses across a character sheet.
+
+## What's inside
 
 ### Reference guides
 
-The agent loads these on demand while it works.
+The agent reads these guides as needed.
 
-| Stage | Guide | Covers |
-|---|---|---|
-| Input | [clean-input.md](references/clean-input.md) | Getting clean, native-resolution pixel art from screenshots, upscales and JPEGs |
-| Input | [making-views.md](references/making-views.md) | Designing views you don't have, as character grids |
-| Build | [build-volume.md](references/build-volume.md) | Volume coordinates, painting, primitives and worked examples |
-| Build | [sculpt-a-character.md](references/sculpt-a-character.md) | Sculpting characters part by part with clean, flat paint |
-| Build | [sheets-and-animation.md](references/sheets-and-animation.md) | Reading character sheets and animating slice sheets |
-| Ship | [render-and-ship.md](references/render-and-ship.md) | `stack.py` outputs, exact render math and voxel import/export |
-| Ship | [sprite-stacking-guide.md](references/sprite-stacking-guide.md) | Sprite stacking, game-engine integration and pixel-perfect rendering (adapted from SpriteCook) |
+| Guide | What it explains |
+|---|---|
+| [clean-input.md](references/clean-input.md) | How to recover the original pixel grid from a screenshot, enlarged image or JPEG |
+| [making-views.md](references/making-views.md) | How to draw missing views with grids of text characters |
+| [build-volume.md](references/build-volume.md) | How to position and paint shapes in a voxel grid, with worked examples |
+| [sculpt-a-character.md](references/sculpt-a-character.md) | How to sculpt and paint each body part in flat colours |
+| [sheets-and-animation.md](references/sheets-and-animation.md) | How to read character sheets and animate slice sheets |
+| [render-and-ship.md](references/render-and-ship.md) | How `stack.py` renders slices, exports files and handles voxel imports |
+| [sprite-stacking-guide.md](references/sprite-stacking-guide.md) | How to draw pixel-perfect sprite stacks in a game engine. This guide adapts material from SpriteCook. |
 
 ### Tools
 
-| Path | Purpose |
+| Path | What it does |
 |---|---|
-| [`scripts/pixel_grid.py`](scripts/pixel_grid.py) | Screenshot / upscale / JPEG → native pixel art; splits model sheets into views |
-| [`scripts/voxlib.py`](scripts/voxlib.py) | Building blocks the agent imports: `stack_views`, `carve`, `sculpt`, `decal`, `lathe`, `inflate`, `paint`, … |
-| [`scripts/stack.py`](scripts/stack.py) | Static GLB + OBJ and preview from a slice sheet, plus optional 2D exports |
-| [`scripts/glb.py`](scripts/glb.py) | GLB and OBJ mesh writers used by `stack.py` |
-| [`assets/viewer.html`](assets/viewer.html) | Standalone viewer: 3D normal/AO lighting, slice scan, exploded view, 16-direction export |
+| [`scripts/pixel_grid.py`](scripts/pixel_grid.py) | Recovers the original pixel grid and splits model sheets into views. |
+| [`scripts/voxlib.py`](scripts/voxlib.py) | Provides functions for building and painting models, including `stack_views`, `carve`, `sculpt`, `decal`, `lathe`, `inflate` and `paint`. |
+| [`scripts/stack.py`](scripts/stack.py) | Exports a slice sheet as a static mesh, a preview and an offline viewer. It can also render 2D sprites and animations. |
+| [`scripts/glb.py`](scripts/glb.py) | Writes GLB and OBJ files for `stack.py`. |
+| [`assets/viewer.html`](assets/viewer.html) | Displays the model with lighting and ambient occlusion. You can inspect individual slices, separate the layers or export 16 directions. |
 
 <details>
 <summary><b>Repository layout</b></summary>
 
 ```
-SKILL.md                technique, workflow, gotchas (loaded when the skill triggers)
+SKILL.md                instructions for the agent
 references/             guides loaded on demand
 scripts/                pixel_grid.py, voxlib.py, stack.py, glb.py, vendored pixelfixer/
 assets/viewer.html      standalone slice-sheet viewer
-evals/evals.json        test prompts (agentskills.io eval format)
+evals/evals.json        test prompts in the agentskills.io evaluation format
 evals/files/            sample input art for the evals
 evals/test_*.py         regression tests
 evals/check_viewer.py   optional Chrome tests for the offline viewer
@@ -129,7 +132,7 @@ evals/check_viewer.py   optional Chrome tests for the offline viewer
 
 </details>
 
-## Usage Examples
+## Usage examples
 
 ### A monster truck for an arcade racer
 
@@ -137,9 +140,9 @@ evals/check_viewer.py   optional Chrome tests for the offline viewer
   <img src="docs/examples/monster-truck-drift.webp" width="900" alt="A blue monster truck with a flame-painted hood countersteers around a traffic cone, trailing two plumes of tyre smoke.">
 </p>
 
-Watch the front wheels steer into the slide. For this **50 fps** demo, we separated the wheels from the [40 voxel layers](docs/examples/monster-truck_slices.png) and animated the truck in Blender. The [downloadable GLB](docs/examples/monster-truck.glb) is static.
+We separated the wheels from the [40 layers](docs/examples/monster-truck_slices.png) so the front wheels could steer into the slide. We animated the truck in Blender at 50 frames per second. The [downloadable GLB](docs/examples/monster-truck.glb) is static.
 
-For a 2D racer, the skill can render the same layers from 16 directions. Attach the [truck drawings](docs/examples/monster-truck_views.png) and try this prompt.
+To get 16 directions for a 2D racer, attach the [truck drawings](docs/examples/monster-truck_views.png) and try this prompt.
 
 > Can you turn these four views into a 3D monster truck for my game? Keep the flames and chunky tyres, with daylight under the truck and between the wheels. I'd like a GLB and 16 directions for my arcade racer. Angle the camera so I can see both the hood and the wheels.
 
@@ -160,25 +163,27 @@ Open `out/truck/monster-truck_viewer.html`. Drag to rotate the truck or switch t
 
 ### Prompts
 
-Adapted from the skill's [evals](evals/evals.json):
+These examples come from the skill's [test prompts](evals/evals.json).
 
-| You say | You get |
+| Prompt | Result |
 |---|---|
-| *"I took a screenshot of my potion sprite in my pixel editor. It's 64x64. Can you turn it into a 3D thing I can spin around?"* | Grid recovered from the screenshot, then a GLB, OBJ, slice sheet, preview and viewer |
-| *"Here are the top and side views of my little car. I need 16 direction sprites for my top-down racer in Godot."* | Art brought to native size, a carved volume, the slice sheet and a 16-direction sheet |
-| *"Make this mushroom guy 3D."* | A model with inferred depth and back, plus GLB, OBJ, slice sheet, preview and viewer |
-| *"Can you make me a sprite-stacked wooden treasure chest, about 24 px wide, for my top-down game? I don't have any art."* | A slice sheet designed from scratch |
-| *"I need a street lamp for my top-down sprite-stacking game, about 40 px tall, and the same lamp as an .obj for Blender."* | A slice sheet for the game plus GLB and OBJ |
+| "I took a screenshot of my 64 × 64 potion sprite. Can you make a 3D model I can rotate?" | The agent recovers the original pixel grid and exports the model, slice sheet, preview and viewer. |
+| "Here are the top and side views of my car. I need 16 directions for my top-down racer in Godot." | The agent restores the original resolution and carves the model using both views. You get the slices and a 16-direction sheet. |
+| "Make this mushroom guy 3D." | The agent estimates the depth and draws the back. You get the model, slice sheet, preview and viewer. |
+| "Make a wooden treasure chest about 24 pixels wide for my top-down game. I use sprite stacking and have no art." | The agent draws a slice sheet from scratch. |
+| "I need a street lamp about 40 pixels tall for my sprite-stacking game. I also need an OBJ for Blender." | You get a slice sheet for the game and the model in GLB and OBJ formats. |
 
-### Under the hood
+### Run the scripts yourself
 
 <p align="center">
-  <img src="docs/pipeline.gif" width="855" alt="The car from evals/files goes through grid recovery, horizontal slicing and sprite stacking.">
+  <img src="docs/pipeline.gif" width="855" alt="The animation shows how to recover the car's pixel grid, cut the model into horizontal slices and stack the slices.">
 </p>
 
 Run these commands beside your input files. Set `SKILL` to the absolute path of the folder containing `SKILL.md`.
 
-**Recover native pixels** from an enlarged, blurry or screenshotted image:
+#### Recover the original pixel grid
+
+Choose the command that matches your input. Replace the example dimensions with your art's original dimensions.
 
 ```bash
 uv run "$SKILL/scripts/pixel_grid.py" sheet.png -o art.png --split
@@ -188,7 +193,9 @@ uv run "$SKILL/scripts/pixel_grid.py" walk.png -o pose.png --split --cell-size 2
 
 Use `--size` for the full canvas. For an animation sheet, `--cell-size` is the size of one native frame, including padding. It preserves motion and empty frames. Add `--pixel 1` if the input is already at native resolution.
 
-**Build the volume** with a small script that imports `voxlib`.
+#### Build the model
+
+For the car example, save the four views as `top.png`, `side.png`, `front.png` and `back.png`. Save this script as `build.py`.
 
 ```python
 # /// script
@@ -203,16 +210,23 @@ volume, outline = stack_views(top=load("top.png"), side=load("side.png"),
 save_sheet(trim(volume), "car_slices.png", outline=outline)
 ```
 
-**Export and inspect**
+#### Export the model
+
+Run `build.py` to create the slice sheet. Then use `stack.py` to export the mesh, preview and viewer.
 
 ```bash
 uv run build.py "$SKILL/scripts"
-uv run "$SKILL/scripts/stack.py" car_slices.png          # car.glb, car.obj (+ .mtl, palette), car_preview.png, car_viewer.html
-uv run "$SKILL/scripts/stack.py" car_slices.png --all    # + 16-direction sheet, turntable GIF, .vox
-uv run "$SKILL/scripts/stack.py" car_slices.png --dirs 16 --squash 1 --spacing 0  # straight down
+uv run "$SKILL/scripts/stack.py" car_slices.png
 ```
 
-**Animate a sprite stack**
+Add `--all` for a 16-direction sheet, a turntable GIF and a MagicaVoxel file. For a 16-direction sheet with the camera pointing straight down, use the second command.
+
+```bash
+uv run "$SKILL/scripts/stack.py" car_slices.png --all
+uv run "$SKILL/scripts/stack.py" car_slices.png --dirs 16 --squash 1 --spacing 0
+```
+
+#### Animate a sprite stack
 
 Pass equal-sized poses to `save_sheet([idle, jump, idle], "bounce_slices.png")`. Keep a common origin and trim the whole list together. The following command renders a fixed front view and 16 game directions.
 
@@ -227,14 +241,14 @@ The direction PNG has 16 rows and three columns. The viewer lets you scrub poses
 
 | File | Contents |
 |---|---|
-| `NAME.glb` | Solid, flat-coloured mesh with an embedded palette texture. Y up, front +Z, 16 art pixels per metre (`--height M` or `--ppm N` to rescale). |
-| `NAME.obj` | The same mesh as OBJ, with `NAME.mtl` and `NAME_palette.png` (keep the three together). |
-| `NAME_preview.png` | Eight turns of the stack, then flat front, side, back and top views. |
-| `NAME_dirsN.png` | `--dirs N`: N facings for a 2D game. |
-| `NAME_turntable.gif` | `--gif` rotates through the poses. |
-| `NAME_animation.gif` | `--gif-angle DEG` plays one cycle at a fixed angle with up to 50 fps. |
-| `NAME_viewer.html` | Self-contained, drag-to-turn viewer (`--no-viewer` skips it). |
-| `NAME.vox` | `--vox`: MagicaVoxel model. |
+| `NAME.glb` | The solid mesh has flat colours and an embedded palette texture. The Y axis points up and the front faces positive Z. The default scale is 16 art pixels per metre. Use `--height M` or `--ppm N` to change it. |
+| `NAME.obj` | This file contains the same mesh. Keep it with `NAME.mtl` and `NAME_palette.png`. |
+| `NAME_preview.png` | The preview shows eight angles of the stack followed by flat front, side, back and top views. |
+| `NAME_dirsN.png` | Use `--dirs N` to render N directions for a 2D game. |
+| `NAME_turntable.gif` | Use `--gif` to rotate the model as it cycles through the poses. |
+| `NAME_animation.gif` | Use `--gif-angle DEG` to play one cycle at a fixed angle at up to 50 frames per second. |
+| `NAME_viewer.html` | Drag to rotate the model offline. Use `--no-viewer` to skip this file. |
+| `NAME.vox` | Use `--vox` to export a MagicaVoxel model. |
 
 See [render-and-ship.md](references/render-and-ship.md) for every option.
 
@@ -242,18 +256,16 @@ See [render-and-ship.md](references/render-and-ship.md) for every option.
 
 ## Compatibility
 
-| | |
+| Environment | Requirements and formats |
 |---|---|
-| **Agents** | Claude Code, clients that load skills from `.agents/skills/`, or any agent you can point at `SKILL.md`. Best with an agent that can look at images. |
-| **Runtime** | Python 3.9+ with NumPy and Pillow; SciPy and headless OpenCV for grid recovery. [uv](https://docs.astral.sh/uv/) recommended. |
-| **3D tools** | GLB for Blender, Godot, Unity (via glTFast), three.js and web viewers; OBJ for everything else; `.vox` for MagicaVoxel. |
-| **2D games** | Slice sheets for live sprite stacking, or pre-rendered direction sheets. See the [integration guide](references/sprite-stacking-guide.md). |
+| Agents | Use Claude Code, a client that reads `.agents/skills/` or an agent that can follow `SKILL.md`. |
+| Python | See [Set up Python](#set-up-python) for versions and dependencies. |
+| 3D tools | Use GLB for Blender, Godot, three.js and web viewers. Unity can load GLB with glTFast. Use OBJ for other mesh editors and `.vox` for MagicaVoxel. |
+| 2D games | Use slice sheets for live sprite stacking or render the directions in advance. See the [integration guide](references/sprite-stacking-guide.md). |
 
 ## Contributing
 
-Contributions are welcome. Before opening a pull request:
-
-1. Run the regression tests:
+1. Run the regression tests before you open a pull request.
 
    ```bash
    uv run --with numpy --with pillow --with scipy --with opencv-python-headless python -m unittest discover -s evals
@@ -265,11 +277,11 @@ Contributions are welcome. Before opening a pull request:
    uv run evals/check_viewer.py -v
    ```
 
-3. If you change the agent's behaviour, update or add a case in [`evals/evals.json`](evals/evals.json) (agentskills.io eval format).
+3. If you change the agent's behaviour, update or add a case in [`evals/evals.json`](evals/evals.json) in the agentskills.io evaluation format.
 4. Keep `SKILL.md` focused on the core workflow and move detail into `references/`.
 
 ## License
 
-Released under the [MIT License](LICENSE) © 2026 Ahmet Burhan Kayalı.
+Copyright © 2026 Ahmet Burhan Kayalı. The [MIT License](LICENSE) covers this project.
 
-The damaged-grid detector in [`scripts/pixelfixer/`](scripts/pixelfixer/) is vendored from [Pixel Art Fixer](https://github.com/Retro-Diffusion/pixel-art-fixer/tree/ef376e57e1c272633ca2dbf5f29ec3fcf6596465/python/pixelfixer) under the [MIT License](scripts/pixelfixer/LICENSE).
+The damaged-grid detector in [`scripts/pixelfixer/`](scripts/pixelfixer/) comes from [Pixel Art Fixer](https://github.com/Retro-Diffusion/pixel-art-fixer/tree/ef376e57e1c272633ca2dbf5f29ec3fcf6596465/python/pixelfixer) under the [MIT License](scripts/pixelfixer/LICENSE).
