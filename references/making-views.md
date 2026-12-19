@@ -12,7 +12,7 @@
 | back (optional) | behind | as drawn (it is mirrored for you) | |
 | side2 (optional) | the other side | as drawn, front pointing **right** | same as side |
 
-Sizes can differ by a whole-number scale between views (`carve` rescales to the top view), but proportions must agree. A 2:1 car must be 2:1 in both the top view and the side view. The top view is optional: without it, views keep their size and must share one scale, as sprite-sheet directions do.
+Sizes can differ by a whole-number scale between views (`carve` rescales to the top view), but proportions must agree. Compare the same physical axis across views. A car can measure 18×12 from above and 18×8 from the side. The top view is optional: without it, views keep their size and must share one scale, as sprite-sheet directions do.
 
 ## Draw a missing view yourself
 
@@ -52,7 +52,7 @@ How to design it:
 
 ## Generate views with an image model (if your environment has one)
 
-Pass the user's sprite as a reference image (or describe the subject directly). Pick a target tier — **15–20 px** chunky retro, **26–44 px** detailed hi-bit, or **36–56 px** showcase — keep the layout and shading sentences intact, and swap in the object:
+Pass the supplied sprite as a reference or describe the subject directly. Adapt the example below to the desired scale and palette. For a set of props, use the first finished asset as a style reference for the rest.
 
 ```
 Chunky pixel art orthographic model sheet of {the object in the reference image, same design and palette}
@@ -70,7 +70,7 @@ shadows, zero grid lines, zero text, zero labels, generous empty space between v
 chunky pixel art, each view about 36 pixels.
 ```
 
-For round objects, ask for a top view and one side view only, and use `lathe(side, top=top)`. Run the result through `pixel_grid.py --split`; generated "pixel art" rarely sits on one global grid, so `--split` refines each view's grid independently, peels anti-aliased halos, and labels `top`, `side` and `front or back`.
+For round objects, ask for a top view and one side view only, and use `lathe(side, top=top)`. Run the result through `pixel_grid.py --split`. On noisy sheets it can refine individual grids, remove backdrop halos and suggest view labels.
 
 ## Check any view sheet before using it
 

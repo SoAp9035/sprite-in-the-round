@@ -2,24 +2,27 @@
 
 ## `scripts/stack.py`
 
-```bash
-uv run scripts/stack.py obj_slices.png [--count H] [--outline '#1a1c2c'] [--squash 0.75] [--spacing 1]
-       [--frames F] [--fps 8] [--dirs 16] [--normals] [--emissive] [--gif] [--vox] [--all] [--no-viewer] [--no-shadow] [--bg '#e9e5dd'] [-o OUTDIR]
-```
+Run `uv run "$SKILL/scripts/stack.py" obj_slices.png` beside the project inputs. Use `--help` for all options, `-o OUTDIR` to choose a folder, and `--all` for a 16-direction sheet, turntable GIF and VOX in addition to the defaults.
 
 | output | what |
 |---|---|
-| `NAME.glb` | A single nonempty pose exports as a solid mesh with a nearest-sampled embedded palette texture. Y is up and +Z faces forward. Scale is 16 art pixels per metre; `--height M` makes the mesh M metres tall and `--ppm N` sets the density. Material preview in Blender shows the unlit palette. Use an orthographic game camera and a low-resolution viewport for screen-sized pixels. |
+| `NAME.glb` | A single nonempty pose exports as a solid mesh with a nearest-sampled embedded palette texture. Y is up and +Z faces forward. Scale defaults to 16 art pixels per metre. Use `--height M` to set height in metres or `--ppm N` to set density. The JSON reports `mesh_size_m` in width, depth, height order. The origin is the footprint centre at ground level. Material preview in Blender shows the unlit palette. Use an orthographic game camera and a low-resolution viewport for screen-sized pixels. |
 | `NAME.obj` | The same mesh as Wavefront OBJ, with `NAME.mtl` and `NAME_palette.png` beside it (keep the three files together). For tools without glTF import. `--no-obj` skips it. |
-| `NAME_preview.png` | always written. Labelled turns of 0, 45, … 315° (0° = front toward the camera; with `--frames`, one row of 8 turns per frame). Bottom row: flat front, side (front to the left), back and top views, an exploded stack, and 1:1 light/dark delivery-size swatches. |
-| `NAME_dirsN.png` | N facings, 8 per row, transparent, no shadow. Facing i points i·360/N° **clockwise from right** (screen y down). With `--frames`: one row per facing, one column per frame. Cell size is in the JSON. |
+| `NAME_preview.png` | always written. Labelled turns of 0, 45, … 315° (0° = front toward the camera; with `--frames`, one row of 8 turns per frame for the first 12 frames). Bottom row: flat front, side (front to the left), back and top views, an exploded stack, and 1:1 light/dark delivery-size swatches. |
+| `NAME_dirsN.png` | N facings, up to 8 per row, transparent, no shadow. Facing i points i·360/N° **clockwise from right** (screen y down). With `--frames`: one row per facing, one column per frame. Cell size is in the JSON. |
 | `NAME_normals.png` | `--normals`: matching 3D Sobel outward normal-map slice strip (`slices` & `frames` metadata embedded) for 2D dynamic lighting shaders. |
 | `NAME_emissive.png` | `--emissive`: matching auto-detected emissive accent mask slice strip (headlights, lamps, screens; excludes dominant body colours). |
-| `NAME_turntable.gif` | 48 frames, on `--bg`, with shadow; with `--frames`, 96 frames that play the animation at `--fps` while turning |
-| `NAME_viewer.html` | written by default (`--no-viewer` skips it). Self-contained: Turntable, Slice scan and Exploded modes; Live 3D normal-map + AO cel lighting (Day/Sunset/Night, `Shift+drag` sun orbit, auto-emissive glow + ground light pools) toggleable against raw unlit voxels; Angle slider, 1-px outline, shadow, squash, spacing, zoom, animation playback, 16-direction PNG export, and one-click `Record 360°` WebM capture |
+| `NAME_turntable.gif` | `--gif` renders one turn in 48 frames for one pose or 96 frames while sampling animated poses at `--fps`. Each frame lasts 60 ms. |
+| `NAME_animation.gif` | `--gif-angle DEG` selects a fixed view and plays one complete pose cycle at `--fps` (default 8). Use 0 for front, 90 for nose left, 180 for back or 270 for nose right. GIF delays round to centiseconds. Combine with `--gif` or `--all` to write both GIFs. |
+| `NAME_viewer.html` | Offline viewer with Turntable, Slice scan and Exploded modes. Drag to rotate, Shift+drag to move the light, or export 16 directions. **Record 360°** captures a turn as WebM or MP4 where available. Use `--no-viewer` to skip. |
 | `NAME.vox` | MagicaVoxel model, surface voxels only, at most 256 per side (`NAME_fK.vox` per frame). MagicaVoxel opens it directly; Blender and Godot need an importer add-on. |
 
-Sheets written by `save_sheet` store their slice count, frame count, and optional `outline` colour in the PNG, so `--count`, `--frames`, and `--outline` (which defaults to `auto`, using the stored outline if present; pass `--outline none` to disable) are picked up automatically. The JSON also reports `warnings`: empty bottom or top slices, half-transparent pixels, stray parts not touching the body, 1-px-thin parts that blink in a turning stack, too many colours, and a too-tall stack. `assets/viewer.html` works standalone too: open it and drop or paste any slice sheet PNG (it reads stored `slices`, `frames` and `outline` metadata automatically).
+## Inspect the export
+
+- **GIF paths.** For a single GIF, read `files.gif` in the JSON. When you request both, `files.gif` points to the turntable and `files.animation_gif` points to the fixed view.
+- **Counts and colours.** `save_sheet` writes slice and frame counts and the optional silhouette colour into the PNG. For untagged sheets specify `--count H` or `--slice-width W` and use `--frames F` for multiple poses. The renderer rejects arguments that conflict with the sheet. `--outline auto` restores the saved colour on 2D output. Use `--outline none` to disable it or `--outline '#rrggbb'` to override it. GIFs use `--bg` and include a shadow unless you pass `--no-shadow`.
+- **Viewer.** Open the exported HTML or drop a PNG on `assets/viewer.html`. **Fit** adapts to the stage until you adjust Zoom manually. Pause the turntable to hold an angle, drag **Frame** to inspect one pose and use **Animate** to resume pose playback. Compare **Light** on and off to separate simulated highlights, shadows and glow from actual voxel paint.
+- **Warnings.** Review empty layers, soft transparency, disconnected components, thin parts, palette size and proportions. `missed_slices` lists occupied layers that disappear entirely at a sampled angle. The renderer checks all poses at the eight preview angles, including poses after the first 12, plus any frames rendered for GIFs or direction sheets. Small details on a visible layer can still disappear. Check the eyes and gear in the exported game frames. A `decal` with `depth=2` or a thicker post in a separate 2D copy may help.
 
 ## Exact render math (to reimplement or debug)
 
@@ -35,7 +38,7 @@ The renderer works backwards from each screen pixel to a slice pixel:
 - **Outline.** Applied once to the finished image: every empty pixel 4-adjacent to the object gets the outline colour.
 - **Shadow.** Slice z's coverage is offset (0.5·z, 0.5·z·squash) px, and transparent pixels under it get black at alpha 70.
 
-`stack.py` and the viewer implement this identically, byte for byte.
+For pixel comparisons with `stack.py --dirs 16`, turn off **Light** before exporting in the viewer. Compare decoded RGBA pixels at the same squash, spacing and outline. The viewer enables lighting by default.
 
 ## In a game engine
 

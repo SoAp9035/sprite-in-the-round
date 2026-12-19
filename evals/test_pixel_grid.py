@@ -30,6 +30,75 @@ class PixelGridTests(unittest.TestCase):
             with Image.open(output) as result:
                 return json.loads(run.stdout), result.copy()
 
+    def test_crop_is_clipped_to_the_source(self):
+        with Image.open(HERE / "files" / "mushroom.png") as sprite:
+            report, output = self.recover(sprite, "--crop=-2,0,10,16", "--pixel", "1")
+            self.assertEqual(report["crop"], [0, 0, 8, 16])
+            self.assertEqual(output.size, (8, 16))
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                self.recover(sprite, "--crop=-20,0,5,10", "--pixel", "1")
+            self.assertEqual(error.exception.returncode, 2)
+
+    def test_inferred_grid_preserves_motion_and_stationary_frames(self):
+        # Each drawing is 16 px wide on a 24 px pitch. The outer padding need
+        # not be half the 8 px gap between drawings.
+        for vertical in (False, True):
+            for padding, offsets in ((4, [0, 1, 0, 1]), (6, [0] * 4), (0, [0] * 4)):
+                with self.subTest(vertical=vertical, padding=padding):
+                    self.check_offsets(vertical, padding, offsets)
+
+    def check_offsets(self, vertical, padding, expected):
+        length = 88 + 2 * padding
+        sheet = Image.new("RGBA", (24, length) if vertical else (length, 24))
+        with Image.open(HERE / "files" / "mushroom.png") as sprite:
+            for i, delta in enumerate(expected):
+                pos = 24 * i + padding + delta
+                sheet.paste(sprite, (4, pos) if vertical else (pos, 4))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "walk.png"
+            sheet.save(source)
+            cmd = [sys.executable, str(CLI), str(source), "-o", str(Path(directory) / "art.png"),
+                   "--split", "--pixel", "1"]
+            report = json.loads(subprocess.check_output(cmd))
+            offsets = []
+            for cell in report["drawings"]:
+                self.assertNotIn("view_guess", cell)
+                with Image.open(cell["cell_file"]) as im:
+                    offsets.append(im.getbbox()[1 if vertical else 0])
+            self.assertEqual(offsets, expected)
+
+    def test_split_keeps_view_hints_for_imperfect_model_sheets(self):
+        for n in (3, 4):
+            sheet = Image.new("RGBA", (32 * n, 32))
+            for i, (w, h) in enumerate([(18, 22), (19, 14)] + [(17, 14)] * (n - 2)):
+                x, y = 32 * i + (32 - w) // 2, (32 - h) // 2
+                sheet.paste((10, 20, 30, 255), (x, y, x + w, y + h))
+            report, _ = self.recover(sheet, "--split", "--pixel", "1")
+            self.assertEqual([d.get("view_guess") for d in report["drawings"]],
+                             ["top", "side"] + ["front or back"] * (n - 2))
+            self.assertTrue(all("cell_file" in d for d in report["drawings"]))
+
+    def test_exact_grid_preserves_motion_and_empty_cells(self):
+        offsets = [0, 1, 0, 1, None, 2]
+        sheet = Image.new("RGBA", (24 * 3, 24 * 2))
+        with Image.open(HERE / "files" / "mushroom.png") as sprite:
+            for i, dx in enumerate(offsets):
+                if dx is not None:
+                    sheet.paste(sprite, (24 * (i % 3) + 4 + dx, 24 * (i // 3) + 4))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "walk.png"
+            sheet.save(source)
+            cmd = [sys.executable, str(CLI), str(source), "-o", str(Path(directory) / "art.png"),
+                   "--pixel", "1", "--split", "--cell-size"]
+            report = json.loads(subprocess.check_output([*cmd, "24x24"]))
+            self.assertEqual(len(report["drawings"]), len(offsets))
+            for i, cell in enumerate(report["drawings"]):
+                x, y = 24 * (i % 3), 24 * (i // 3)
+                with Image.open(cell["cell_file"]) as im:
+                    np.testing.assert_array_equal(im, sheet.crop((x, y, x + 24, y + 24)))
+            run = subprocess.run([*cmd, "25x24"], capture_output=True)
+            self.assertEqual(run.returncode, 2)
+
     def test_rectangular_art_is_not_an_editor_canvas(self):
         for count in (1, 4):
             sheet = Image.new("RGB", (48 * count, 64), "white")

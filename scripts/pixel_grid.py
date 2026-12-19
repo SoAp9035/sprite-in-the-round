@@ -18,6 +18,7 @@ examples:
   pixel_grid.py shot.png --crop 212,80,448,448 --size 64x64   # the canvas is known to be 64x64
   pixel_grid.py shot.png --pixel 7                            # one art pixel = 7 image pixels
   pixel_grid.py sheet.png -o views.png --split --ascii        # one PNG per drawing + text dump
+  pixel_grid.py walk.png -o hero.png --split --cell-size 24x24 # full cells, including empty poses
 
 Prints JSON on stdout and diagnostics on stderr. Read "notes" and "fit_error" (mean RGB error
 when the sampled cells are enlarged again). "grid_candidates" gives both sizes when the input
@@ -731,7 +732,7 @@ def merge_close(nat, m, tol=12):
     return len(vals), n
 
 
-def layout(boxes):
+def layout(boxes, canvas=None):
     """Rows and columns of the drawings, and the cell grid if they sit on a regular one (sprite
     sheets): (row per box, col per box, grid dict or None)."""
     n = len(boxes)
@@ -750,7 +751,8 @@ def layout(boxes):
         if v.max() > 2 * v.min():
             return row, col, None
     pitch, start = [], []
-    for idx, centre, k in ((col, xc, nc), (row, np.array([b[1] + b[3] / 2 for b in boxes]), nr)):
+    yc = np.array([b[1] + b[3] / 2 for b in boxes])
+    for axis, (idx, centre, k) in enumerate(((col, xc, nc), (row, yc, nr))):
         c = np.array([centre[idx == i].mean() for i in range(k)])
         if k == 1:
             pitch.append(None)
@@ -758,10 +760,24 @@ def layout(boxes):
             continue
         dif = np.diff(c)
         p = float(np.median(dif))
+        # A one-pixel sway can bias the median. Check the fitted pitch across
+        # the whole row or column so margins don't introduce cumulative drift.
+        if canvas and canvas[axis] % k == 0:
+            step = canvas[axis] // k
+            positions = np.arange(k) - (k - 1) / 2
+            slope = (positions @ c) / (positions @ positions)
+            if (abs(slope - step) < 0.5
+                    and np.abs(dif - step).max() <= max(2, 0.15 * step)
+                    and all(i * step <= b[axis] and b[axis] + b[axis + 2] <= (i + 1) * step
+                            for b, i in zip(boxes, idx))):
+                pitch.append(step)
+                start.append(0)
+                continue
         if p <= 0 or np.abs(dif - p).max() > max(2.0, 0.15 * p):
             return row, col, None
         pitch.append(p)
-        start.append(float(c[0] - p / 2))
+        # Round the origin once so an odd integer pitch never alternates by 1 px.
+        start.append(round(float(c[0] - p / 2)))
     return row, col, {"rows": nr, "cols": nc, "pitch": pitch, "start": start}
 
 
@@ -878,11 +894,8 @@ def guess_views(sizes):
     return _orthographic_fit(sizes)[0]
 
 
-def _is_model_sheet(sizes, guess, err):
-    """True when 2-4 drawings match orthographic model-sheet proportions (e.g. a 1x4 or 2x2 sheet
-    with distinct top/side/front dimensions), rather than identical animation frames."""
-    if not (2 <= len(sizes) <= 4) or err is None or err > 0.15 or "top" not in guess.values():
-        return False
+def _distinct_view_sizes(sizes):
+    """Nearly uniform frames give no evidence for choosing a top view."""
     ws = [w for w, _ in sizes]
     hs = [h for _, h in sizes]
     return max(ws) > 1.06 * min(ws) or max(hs) > 1.06 * min(hs)
@@ -1079,10 +1092,21 @@ def main():
     ap.add_argument("--parts", default="auto", choices=["auto", "all", "largest"],
                     help="stray parts: auto drops small ones at the image edge (frame lines); "
                          "largest keeps only the biggest drawing; all keeps everything (auto)")
-    ap.add_argument("--split", action="store_true", help="also write each separate drawing as OUT_1.png ...")
+    ap.add_argument("--split", action="store_true", help="write OUT_1.png per drawing or OUT_r1c1.png for fixed cells")
+    ap.add_argument("--cell-size", help="with --split, use exact WxH cells in native pixels, including empty frames")
     ap.add_argument("--ascii", action="store_true", help="include a text dump of the result (up to 128x128)")
     a = ap.parse_args()
 
+    if a.cell_size is not None and not a.split:
+        fail("--cell-size requires --split")
+    if a.bg not in ("auto", "none"):
+        colour = a.bg.removeprefix("#")
+        if len(colour) != 6 or any(c not in "0123456789abcdefABCDEF" for c in colour):
+            fail("--bg takes auto, none or #rrggbb")
+    if not 0 <= a.colors <= 256:
+        fail("--colors must be 0 (automatic) or 1 to 256")
+    if a.bg_tol is not None and not 0 <= a.bg_tol <= 255:
+        fail("--bg-tol must be 0 to 255")
     if not os.path.isfile(a.image):
         fail(f"no such file: {a.image}")
     src = np.array(Image.open(a.image).convert("RGBA"))
@@ -1090,9 +1114,13 @@ def main():
     if a.crop:
         try:
             x, y, w, h = (int(float(v)) for v in a.crop.split(","))
-        except ValueError:
+        except (ValueError, OverflowError):
             fail("--crop takes X,Y,W,H, e.g. --crop 212,80,448,448")
-        src = src[max(y, 0):y + h, max(x, 0):x + w]
+        if w <= 0 or h <= 0:
+            fail("--crop width and height must be positive")
+        x1, y1 = max(0, x + w), max(0, y + h)
+        x, y = max(x, 0), max(y, 0)
+        src = src[y:y1, x:x1]
         if src.size == 0:
             fail(f"--crop {a.crop} is outside the {rep['input_size'][0]}x{rep['input_size'][1]} image")
         rep["crop"] = [x, y, src.shape[1], src.shape[0]]
@@ -1192,7 +1220,15 @@ def main():
     nat[nat[..., 3] == 0] = 0
     if not (nat[..., 3] > 0).any():
         fail("nothing left after background removal; try --bg none or a lower --bg-tol", 3)
-    rep["parts"], more = drop_parts(nat, a.parts, a.split)
+    if a.cell_size is not None:
+        try:
+            cell_w, cell_h = map(int, a.cell_size.lower().split("x"))
+        except ValueError:
+            fail("--cell-size takes WxH, e.g. 24x24")
+        if min(cell_w, cell_h) <= 0 or nat.shape[1] % cell_w or nat.shape[0] % cell_h:
+            fail(f"--cell-size must tile the native {nat.shape[1]}x{nat.shape[0]} sheet exactly")
+    parts_mode = "all" if a.cell_size and a.parts == "auto" else a.parts
+    rep["parts"], more = drop_parts(nat, parts_mode, a.split)
     rep["notes"] += more
     m = nat[..., 3] > 0
     ncol = len(np.unique(nat[m][:, :3], axis=0))
@@ -1224,14 +1260,29 @@ def main():
     check_image(nat, stem + "_check.png")
     rep["check"] = os.path.abspath(stem + "_check.png")
 
-    if a.split:
+    if a.cell_size:
+        # The caller knows the grid. Do not infer its pitch from moving silhouettes.
+        rows, cols = nat.shape[0] // cell_h, nat.shape[1] // cell_w
+        rep["grid"] = {"rows": rows, "cols": cols, "cell_size": [cell_w, cell_h]}
+        rep["drawings"] = []
+        for r in range(rows):
+            for c in range(cols):
+                x, y = c * cell_w, r * cell_h
+                f = f"{stem}_r{r + 1}c{c + 1}.png"
+                Image.fromarray(nat[y:y + cell_h, x:x + cell_w]).save(f)
+                rep["drawings"].append({"row": r + 1, "col": c + 1, "bbox": [x, y, cell_w, cell_h],
+                                        "file": os.path.abspath(f), "cell_file": os.path.abspath(f)})
+    elif a.split:
         boxes, dropped = drawings(m)
         rep["drawings"] = []
-        row, col, grid = layout(boxes) if boxes else ([], [], None)
+        row, col, grid = layout(boxes, (nat.shape[1], nat.shape[0])) if boxes else ([], [], None)
         sizes0 = [(b[2], b[3]) for b in boxes]
         guess, g_err = _orthographic_fit(sizes0) if 2 <= len(boxes) <= 4 else ({}, None)
-        if grid and _is_model_sheet(sizes0, guess, g_err):
-            grid = None                                   # 1x4 / 2x2 model sheet, not an animation grid
+        if grid and "top" in guess.values():
+            if not _distinct_view_sizes(sizes0):
+                guess = {}
+            elif g_err is not None and g_err <= 0.15:
+                grid = None  # Confident model sheet. For looser fits keep both hints and cells.
         refined_views = None
         if (not a.size and not a.pixel and not grid and method in ("fixer", "noisy")
                 and err > 1.5 and 2 <= len(boxes) <= 8 and (px > 1.5 or py > 1.5)):
@@ -1294,9 +1345,8 @@ def main():
                 Image.fromarray(pad[y0:y0 + B - T, x0:x0 + R - L]).save(f)
                 d["cell_file"] = os.path.abspath(f)
             rep["grid"] = {"rows": grid["rows"], "cols": grid["cols"], "cell_size": [R - L, B - T],
-                           "note": "a regular sheet: rows are often directions and columns animation "
-                                   "frames (or the other way round). Each cell_file is cut at the same "
-                                   "place in its cell, so frames stay lined up; use them for animation."}
+                           "note": "Inferred grid. Check fixed landmarks across frames or pass "
+                                   "--split --cell-size WxH for known native cells."}
         if guess:
             if all(g == "front, back or side" for g in guess.values()):
                 rep["notes"].append("view_guess: tall drawings of one height are direction views of a "

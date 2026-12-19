@@ -9,12 +9,12 @@ A slice sheet is one row of equal slices, the ground slice on the left. Each sli
 picture of one 1-px layer with the object's front facing down (+y), on a transparent background.
 An animated stack has one such row per frame (--frames N), all the same size, first frame on top.
 
-usage: stack.py SLICES.png (--count N | --slice-width W) [--frames F] [options]
+usage: stack.py SLICES.png [--count N | --slice-width W] [--frames F] [options]
 
 writes (next to the sheet unless -o):
   NAME_preview.png    always: labelled 8 turns of the stack, then bottom row with flat views
                       (front, side, back, top), an exploded stack, and 1:1 light/dark swatches;
-                      with frames, one row of 8 turns per frame
+                      with frames, one row of 8 turns per frame (first 12 frames)
   NAME.glb            static sheet: coloured surface mesh, Y up, front +Z, 16 art pixels per metre
                       (--ppm N, or --height M to make the mesh M metres tall)
   NAME.obj            the same mesh as OBJ + NAME.mtl + NAME_palette.png (unless --no-obj)
@@ -23,6 +23,7 @@ writes (next to the sheet unless -o):
   NAME_normals.png    --normals: matching 3D Sobel normal-map slice strip for 2D lighting shaders
   NAME_emissive.png   --emissive: matching auto-detected emissive accent mask slice strip
   NAME_turntable.gif  --gif (with frames, it plays the animation while turning)
+  NAME_animation.gif  --gif-angle DEG: play each pose once per loop from a fixed preview angle
   NAME_viewer.html    self-contained, drag to turn, plays frames (unless --no-viewer)
   NAME.vox            --vox: MagicaVoxel model (max 256 per side); NAME_fK.vox per frame
   --all = --dirs 16 --gif --vox
@@ -55,8 +56,8 @@ def rnd(v):  # round half up, same as JS Math.floor(v + .5)
 
 
 def hexrgb(s):
-    s = s.lstrip("#")
-    if len(s) != 6:
+    s = s.removeprefix("#")
+    if len(s) != 6 or any(c not in "0123456789abcdefABCDEF" for c in s):
         fail(f"colour must be #rrggbb, got {s!r}")
     return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
 
@@ -67,17 +68,11 @@ def dilate4(m):
     return o
 
 
-def render(vol, deg, squash=0.75, spacing=1.0, outline=None, shadow=False):
-    """Draw the stack turned by deg (clockwise on screen; 0 = front facing down/toward the
-    camera). Every slice is turned about its centre with nearest-neighbour sampling, squashed
-    vertically, then lifted round(z * spacing) px. Same canvas size for every angle."""
-    H, D, W = vol.shape[:3]
-    pad, diag = 2, int(math.ceil(math.hypot(W, D))) + 2
+def _slice_samples(W, D, deg, squash, pad=0, shx=0):
+    """Map the rotated slice back to the source pixels sampled at this angle."""
+    diag = int(math.ceil(math.hypot(W, D))) + 2
     gh = max(1, int(math.ceil(diag * squash)))
-    lift = rnd((H - 1) * spacing)
-    shx = int(math.ceil(H * SHX)) if shadow else 0
-    shy = int(math.ceil(H * SHY * squash)) if shadow else 0
-    cw, ch = diag + 2 * pad + shx, gh + lift + 2 * pad + shy
+    cw = diag + 2 * pad + shx
     cx = pad + (diag - W) // 2 + W / 2
     a = math.radians(deg)
     cs, sn = math.cos(a), math.sin(a)
@@ -85,7 +80,21 @@ def render(vol, deg, squash=0.75, spacing=1.0, outline=None, shadow=False):
     sx = np.floor(PX * cs + PY * sn + W / 2 + EPS).astype(int)
     sy = np.floor(-PX * sn + PY * cs + D / 2 + EPS).astype(int)
     valid = (sx >= 0) & (sx < W) & (sy >= 0) & (sy < D)
-    sx, sy = np.clip(sx, 0, W - 1), np.clip(sy, 0, D - 1)
+    return np.clip(sy, 0, D - 1), np.clip(sx, 0, W - 1), valid
+
+
+def render(vol, deg, squash=0.75, spacing=1.0, outline=None, shadow=False, *, missed=None):
+    """Draw the stack turned by deg (clockwise on screen; 0 = front facing down/toward the
+    camera). Every slice is turned about its centre with nearest-neighbour sampling, squashed
+    vertically, then lifted round(z * spacing) px. Same canvas size for every angle."""
+    H, D, W = vol.shape[:3]
+    pad = 2
+    lift = rnd((H - 1) * spacing)
+    shx = int(math.ceil(H * SHX)) if shadow else 0
+    shy = int(math.ceil(H * SHY * squash)) if shadow else 0
+    sy, sx, valid = _slice_samples(W, D, deg, squash, pad, shx)
+    gh, cw = valid.shape
+    ch = gh + lift + 2 * pad + shy
     base = ch - pad - shy - gh
     img = np.zeros((ch, cw, 4), np.uint8)
     shad = np.zeros((ch, cw), bool)
@@ -93,6 +102,8 @@ def render(vol, deg, squash=0.75, spacing=1.0, outline=None, shadow=False):
         layer = vol[z][sy, sx]
         m = valid & (layer[..., 3] > 0)
         if not m.any():
+            if missed is not None and vol[z, ..., 3].any():
+                missed.add(z)
             continue
         r0 = base - rnd(z * spacing)
         img[r0:r0 + gh][m] = layer[m]
@@ -225,14 +236,33 @@ def _save_strip(vols, path):
     Image.fromarray(np.ascontiguousarray(sheet, np.uint8)).save(path, pnginfo=info)
 
 
-def build_preview(vols, squash, spacing, outline, shadow, bg, scale=0):
+def _check_unshown_frames(vols, angles, squash, missed):
+    """Reuse each angle's sampled pixels across poses without rendering extra preview rows."""
+    D, W = vols[0].shape[1:3]
+    masks = []
+    for deg in angles:
+        sy, sx, valid = _slice_samples(W, D, deg, squash)
+        sampled = np.zeros((D, W), bool)
+        sampled[sy[valid], sx[valid]] = True
+        masks.append(sampled)
+    for vol in vols:
+        occupied = vol[..., 3] > 0
+        filled = occupied.any(axis=(1, 2))
+        for sampled in masks:
+            visible = occupied[:, sampled].any(axis=1)
+            missed.update(np.flatnonzero(filled & ~visible).tolist())
+
+
+def build_preview(vols, squash, spacing, outline, shadow, bg, scale=0, *, missed=None):
     """Build labelled preview PNG: 8 turns (+ per-frame rows), then flat views, exploded stack, and 1:1 swatches."""
     F = len(vols)
     vol = vols[0]
     shown = min(F, 12)
     angles = list(range(0, 360, 45))
-    turns = [[on_bg(render(vols[fi], d, squash, spacing, outline, shadow), bg) for d in angles]
+    turns = [[on_bg(render(vols[fi], d, squash, spacing, outline, shadow, missed=missed), bg) for d in angles]
              for fi in range(shown)]
+    if missed is not None and shown < F:
+        _check_unshown_frames(vols[shown:], angles, squash, missed)
     ch, cw = turns[0][0].shape[:2]
     per, nrow = (4, 2) if F == 1 else (8, shown)
     k = scale or max(1, min(10, round(1520 / max(per * cw, 1))))
@@ -440,7 +470,7 @@ def warnings_for(vol, sheet_alpha):
                  "fine if intended (separate pieces), otherwise stray voxels")
     for z0, z1 in thin_runs(occ):
         w.append(f"slices {z0}-{z1} hold a 1-px-thin part (post, rope, antenna): fine in the GLB/OBJ, "
-                 "but it blinks in and out as a sprite stack turns; make it 2 px thick for stacks")
+                 "but it can blink as a sprite stack turns. Try thicker parts and check all facings")
     ncol = len(np.unique(vol[occ][:, :3], axis=0))
     if ncol > 160:
         w.append(f"{ncol} colours: soft gradients and noise smear when turned; use a small palette "
@@ -450,6 +480,25 @@ def warnings_for(vol, sheet_alpha):
     if H == 1:
         w.append("only one slice: nothing to stack")
     return w
+
+
+def write_gif(path, vols, fps, angle, scale, bg, squash, spacing, outline, shadow, missed):
+    """Turntable by default, or one complete pose cycle from a fixed camera."""
+    if angle is None:
+        n = 48 if len(vols) == 1 else 96
+        poses = ((int(i * 0.06 * fps) % len(vols), i * 360 / n) for i in range(n))
+        duration = 60
+    else:
+        poses = ((i, angle) for i in range(len(vols)))
+        # GIF delays are centiseconds. Round cumulative time to avoid drift at e.g. 8 fps.
+        ticks = [rnd(i * 100 / fps) for i in range(len(vols) + 1)]
+        duration = [10 * (end - start) for start, end in zip(ticks, ticks[1:])]
+    frames = []
+    for i, deg in poses:
+        pixels = render(vols[i], deg, squash, spacing, outline, shadow, missed=missed)
+        image = Image.fromarray(upscale(on_bg(pixels, bg), scale))
+        frames.append(image.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE))
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=duration, loop=0, disposal=2)
 
 
 def main():
@@ -474,7 +523,9 @@ def main():
     ap.add_argument("--dirs", type=int, default=0, help="write an N-direction sheet (8, 16, 32 ...)")
     ap.add_argument("--normals", action="store_true", help="write a matching 3D normal-map slice strip (NAME_normals.png)")
     ap.add_argument("--emissive", action="store_true", help="write a matching auto-emissive mask slice strip (NAME_emissive.png)")
-    ap.add_argument("--gif", action="store_true", help="write a 48-frame turntable GIF")
+    ap.add_argument("--gif", action="store_true", help="write a turntable GIF")
+    ap.add_argument("--gif-angle", type=float, metavar="DEG",
+                    help="write a fixed-camera GIF at --fps, clockwise degrees from front. Add --gif for both GIFs")
     ap.add_argument("--viewer", action="store_true", help=argparse.SUPPRESS)   # default now; kept for old commands
     ap.add_argument("--no-viewer", action="store_true", help="skip the drag-to-turn HTML viewer")
     ap.add_argument("--vox", action="store_true", help="write a MagicaVoxel .vox")
@@ -487,6 +538,16 @@ def main():
     ap.add_argument("--scale", type=int, default=0, help="preview/gif pixel scale (auto: preview about 1600 px wide)")
     a = ap.parse_args()
 
+    for key in ("count", "slice_width", "frames"):
+        value = getattr(a, key)
+        if value is not None and value <= 0:
+            fail(f"--{key.replace('_', '-')} must be positive")
+    if a.count and a.slice_width:
+        fail("choose either --count or --slice-width")
+    if any(v is not None and not math.isfinite(v) for v in (a.squash, a.spacing, a.height, a.ppm, a.fps, a.gif_angle)):
+        fail("camera, scale and frame rate must be finite")
+    if a.gif_angle is not None and not 100 / 65535 <= a.fps <= 100:
+        fail("--gif-angle needs a GIF frame delay of 1 to 65535 centiseconds. Adjust --fps.")
     if not os.path.isfile(a.sheet):
         fail(f"no such file: {a.sheet}")
     im = Image.open(a.sheet)
@@ -524,6 +585,8 @@ def main():
         W = a.slice_width
     else:
         fail(f"--count N (slices in the row) or --slice-width W is required; the sheet is {sw}x{sh_} px")
+    if a.slice_width and meta.get("slices") and sw // W != meta["slices"]:
+        fail(f"--slice-width {W} disagrees with the sheet, which stores {meta['slices']} slices")
     F = max(1, a.frames)
     if sh_ % F:
         fail(f"sheet is {sh_} px tall, not divisible by --frames {F}")
@@ -553,7 +616,9 @@ def main():
 
     # preview: labelled turns on top, then bottom row with flat views, exploded stack, and 1:1 light/dark swatches
     shown = min(F, 12)
-    preview_img, fk, (cw, ch) = build_preview(vols, a.squash, a.spacing, outline, shadow, bg, a.scale)
+    missed = set()
+    preview_img, fk, (cw, ch) = build_preview(vols, a.squash, a.spacing, outline, shadow, bg, a.scale,
+                                              missed=missed)
     preview_img.save(f("_preview.png"))
     files["preview"] = os.path.abspath(f("_preview.png"))
 
@@ -579,11 +644,12 @@ def main():
         if not a.no_obj:
             files["obj"] = [os.path.abspath(p) for p in write_obj(f(".obj"), vol, ppm)]
         rep["mesh_size_m"] = [round(v / ppm, 3) for v in (mesh_w, mesh_d, mesh_h)]
+        rep["mesh_size_order"] = ["width", "depth", "height"]
         rep["pixels_per_metre"] = round(ppm, 3)
 
     if a.dirs:
         # cells[i]: facing i; one cell per animation frame
-        cells = [[render(v, i * 360 / a.dirs - 90, a.squash, a.spacing, outline) for v in vols]
+        cells = [[render(v, i * 360 / a.dirs - 90, a.squash, a.spacing, outline, missed=missed) for v in vols]
                  for i in range(a.dirs)]                # facing: clockwise from +x (right) on screen
         fh_, fw_ = cells[0][0].shape[:2]
         if F == 1:
@@ -603,26 +669,30 @@ def main():
         rep["dirs"] = {"count": a.dirs, "frame_size": [fw_, fh_], "per_row": per,
                        "facing": "facing i points i*360/N deg clockwise from right; "
                                  "i = round(atan2(vy, vx) / (2*pi) * N) mod N (screen y down)",
-                       "layout": "cell i (8 per row) is facing i" if F == 1 else
+                       "layout": f"cell i ({per} per row) is facing i" if F == 1 else
                                  "row i is facing i; column k is animation frame k"}
+    gifs = []
     if a.gif:
+        gifs.append(("gif", "_turntable.gif", None))
+    if a.gif_angle is not None:
+        gifs.append(("animation_gif" if a.gif else "gif", "_animation.gif", a.gif_angle))
+    for key, suffix, angle in gifs:
         kg = a.scale or max(1, min(8, 420 // max(cw, ch)))
-        n = 48 if F == 1 else 96                      # slower turn while an animation plays
-        frames = [Image.fromarray(upscale(on_bg(render(vols[int(i * 0.06 * a.fps) % F], i * 360 / n,
-                                                       a.squash, a.spacing, outline, shadow), bg), kg))
-                  .quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for i in range(n)]
-        frames[0].save(f("_turntable.gif"), save_all=True, append_images=frames[1:], duration=60, loop=0, disposal=2)
-        files["gif"] = os.path.abspath(f("_turntable.gif"))
+        path = f(suffix)
+        write_gif(path, vols, a.fps, angle, kg, bg, a.squash, a.spacing, outline, shadow, missed)
+        files[key] = os.path.abspath(path)
     if not a.no_viewer:
         tpl = os.path.join(HERE, "..", "assets", "viewer.html")
         if not os.path.isfile(tpl):
             fail(f"viewer template missing: {tpl}")
         buf = io.BytesIO()
-        Image.fromarray(np.concatenate([np.concatenate(list(v), axis=1) for v in vols], axis=0)).save(buf, "PNG")
-        cfg = {"name": name, "count": H, "frames": F, "fps": a.fps, "squash": a.squash, "spacing": a.spacing, "bg": a.bg,
+        Image.fromarray(sheet).save(buf, "PNG")
+        cfg = {"name": name, "count": H, "frames": F, "fps": a.fps,
+               "squash": a.squash, "spacing": a.spacing, "bg": "#%02x%02x%02x" % bg,
                "outline": outline_str if outline else None, "shadow": shadow,
                "src": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
-        html = open(tpl, encoding="utf-8").read().replace("/*CONFIG*/null", json.dumps(cfg), 1)
+        with open(tpl, encoding="utf-8") as template:
+            html = template.read().replace("/*CONFIG*/null", json.dumps(cfg).replace("<", r"\u003c"), 1)
         with open(f("_viewer.html"), "w", encoding="utf-8") as fh:
             fh.write(html)
         files["viewer"] = os.path.abspath(f("_viewer.html"))
@@ -641,6 +711,10 @@ def main():
 
     rep["files"] = files
     rep["warnings"] = all_warnings(vols, alpha)
+    if missed:
+        rep["missed_slices"] = sorted(missed)
+        rep["warnings"].append("Some occupied slices disappear completely at sampled render angles. "
+                               "Check missed_slices, increase --squash or thicken those parts for 2D use.")
     print(json.dumps(rep, indent=1))
 
 

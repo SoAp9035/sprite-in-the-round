@@ -12,9 +12,9 @@ from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from voxlib import (bevel, blank, carve, crop, decal, facing, load_sheet, part_rows, paint, rrect,  # noqa: E402
+from voxlib import (bevel, blank, carve, crop, decal, facing, lathe, load_sheet, part_rows, paint, rrect,  # noqa: E402
                     save_sheet, sculpt, shade, shared_palette, stack_views, strip_outline, trim)
-from stack import compute_normals, detect_emissive, elevations, thin_runs  # noqa: E402
+from stack import compute_normals, detect_emissive, elevations, render, thin_runs  # noqa: E402
 
 RED, DRK, TYR, BARK, LEAF = (210, 40, 50), (40, 50, 70), (30, 30, 34), (110, 70, 40), (60, 150, 70)
 
@@ -42,6 +42,14 @@ def dark(a):
 
 
 class CarveTests(unittest.TestCase):
+    def test_lathe_missing_top_pixel_uses_exposed_layer_colour(self):
+        front = view(5, 2, [(0, 0, 5, 1, RED), (0, 1, 5, 2, LEAF)])
+        top = view(5, 5, [(0, 0, 5, 5, BARK)])
+        top[2, 2] = 0
+        vol = lathe(front, top=top)
+        self.assertEqual(tuple(vol[1, 2, 2]), (*RED, 255))
+        self.assertEqual(tuple(vol[1, 2, 1]), (*BARK, 255))
+
     def test_asymmetric_views_keep_their_orientation(self):
         top = view(6, 8, [(0, 0, 6, 8, LEAF), (1, 2, 2, 3, RED)])
         right = view(8, 5, [(0, 0, 8, 5, RED), (1, 2, 2, 3, LEAF)])
@@ -192,10 +200,36 @@ def posts(width):
 
 
 class ThinPartTests(unittest.TestCase):
+    def test_sampling_includes_frames_after_preview_limit(self):
+        solid = blank(5, 12, 12)
+        solid[:] = (*BARK, 255)
+        last = solid.copy()
+        last[2] = 0
+        last[2, 5:7, 5:7] = (*BARK, 255)
+        last[4] = 0  # Intentional empty layers must not count as missed.
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "late_slices.png"
+            save_sheet([solid] * 12 + [last], sheet)
+            cmd = [sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--no-viewer", "--scale", "1"]
+            for squash, expected in (("0.4", [2]), ("0.75", [])):
+                report = json.loads(subprocess.check_output([*cmd, "--squash", squash]))
+                self.assertEqual(report.get("missed_slices", []), expected)
+
     def test_one_pixel_posts_are_flagged(self):
-        # 1-px posts vanish completely at some turns of a sprite stack; 2-px posts never do.
+        # The geometric check is independent of squash. Sampled visibility is tested below.
         self.assertEqual(thin_runs(posts(1)[..., 3] > 0), [(2, 9)])
         self.assertEqual(thin_runs(posts(2)[..., 3] > 0), [])
+
+    def test_low_squash_can_hide_even_a_two_pixel_post(self):
+        vol = blank(40, 12, 12)
+        vol[:, 5:7, 5:7] = (*BARK, 255)
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "pole_slices.png"
+            save_sheet(vol, sheet)
+            for squash, expected in (("0.4", list(range(40))), ("0.75", [])):
+                run = subprocess.check_output([sys.executable, str(SCRIPTS / "stack.py"), str(sheet),
+                                               "--squash", squash, "--dirs", "16", "--no-viewer"])
+                self.assertEqual(json.loads(run).get("missed_slices", []), expected)
 
     def test_warning_reaches_the_report(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -206,6 +240,74 @@ class ThinPartTests(unittest.TestCase):
 
 
 class SheetTests(unittest.TestCase):
+    def test_fixed_angle_and_turntable_can_be_requested_together(self):
+        pose = posts(2)
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "posts_slices.png"
+            save_sheet([pose, pose[::-1]], sheet)
+            for flag in ("--gif", "--all"):
+                with self.subTest(flag=flag):
+                    cmd = [sys.executable, str(SCRIPTS / "stack.py"), str(sheet), flag, "--gif-angle", "0",
+                           "--scale", "1", "--no-viewer", "--name", flag[2:]]
+                    files = json.loads(subprocess.check_output(cmd))["files"]
+                    self.assertEqual(Path(files["animation_gif"]).name, flag[2:] + "_animation.gif")
+                    self.assertEqual(Path(files["gif"]).name, flag[2:] + "_turntable.gif")
+                    with Image.open(files["animation_gif"]) as fixed:
+                        self.assertEqual(fixed.n_frames, 2)
+                    with Image.open(files["gif"]) as turns:
+                        self.assertGreater(turns.n_frames, 2)
+
+    def test_bounce_keeps_pose_order_and_camera(self):
+        pose = blank(7, 8, 6)
+        pose[:6, 1:7, 1:5] = (*LEAF, 255)
+        pose[2:4, 6, 2] = (*RED, 255)
+        frames = [pose, np.roll(pose, 1, axis=0), pose]
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "bounce_slices.png"
+            save_sheet(frames, sheet)
+            rep = json.loads(subprocess.check_output([
+                sys.executable, str(SCRIPTS / "stack.py"), str(sheet), "--dirs", "16",
+                "--gif-angle", "0", "--fps", "8", "--no-shadow", "--scale", "1", "--bg", "#000000",
+            ]))
+            self.assertNotIn("glb", rep["files"])
+            self.assertNotIn("obj", rep["files"])
+            w, h = rep["dirs"]["frame_size"]
+            with Image.open(rep["files"]["dirs"]) as im:
+                self.assertEqual(im.size, (3 * w, 16 * h))
+                cells = np.array(im).reshape(16, h, 3, w, 4)
+            for i in range(16):
+                np.testing.assert_array_equal(cells[i, :, 1], np.roll(cells[i, :, 0], -1, axis=0))
+                np.testing.assert_array_equal(cells[i, :, 2], cells[i, :, 0])
+            with Image.open(rep["files"]["gif"]) as gif:
+                self.assertEqual(gif.n_frames, 3)
+                elapsed = 0
+                for i, frame in enumerate(frames):
+                    gif.seek(i)
+                    elapsed += gif.info["duration"]
+                    np.testing.assert_array_equal(gif.convert("RGB"), render(frame, 0)[..., :3])
+                    np.testing.assert_array_equal(cells[4, :, i], render(frame, 0))
+                self.assertAlmostEqual(elapsed, 375, delta=5)
+
+    def test_unequal_frames_are_rejected_before_packing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "bad.png"
+            for shape in ((2, 5, 4), (4, 3, 2)):
+                with self.assertRaisesRegex(ValueError, "frame 1"):
+                    save_sheet([blank(2, 3, 4), blank(*shape)], sheet)
+                self.assertFalse(sheet.exists())
+
+    def test_invalid_render_options_fail_cleanly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sheet = Path(directory) / "pole_slices.png"
+            save_sheet(posts(2), sheet)
+            for option in ("--spacing nan", "--ppm inf", "--outline zzzzzz", "--slice-width 6",
+                           "--gif-angle nan", "--gif-angle 0 --fps 101",
+                           "--count 0", "--frames 0", "--count 12 --slice-width 12"):
+                run = subprocess.run([sys.executable, str(SCRIPTS / "stack.py"), str(sheet), *option.split()],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 2, option)
+                self.assertNotIn("Traceback", run.stderr)
+
     def test_load_sheet_reads_the_stored_counts(self):
         vol = posts(2)
         with tempfile.TemporaryDirectory() as directory:

@@ -43,6 +43,12 @@ def save_sheet(vol, path, outline=None):
     The slice count, frame count, and optional outline colour are stored in the PNG, so stack.py
     reads them automatically."""
     vols = list(vol) if isinstance(vol, (list, tuple)) else [vol]
+    if not vols or any(v.ndim != 4 or v.shape[-1] != 4 or not v.size for v in vols):
+        raise ValueError("save_sheet needs at least one nonempty H x D x W x 4 array")
+    for i, frame in enumerate(vols[1:], 1):
+        if frame.shape != vols[0].shape:
+            raise ValueError(f"frame {i} has shape {frame.shape}, expected {vols[0].shape}. "
+                             "Build on equal canvases and trim all frames together.")
     sheet = np.concatenate([np.concatenate(list(v), axis=1) for v in vols], axis=0)
     meta = {"slices": vols[0].shape[0], "frames": len(vols)}
     if outline is not None:
@@ -740,8 +746,10 @@ def lathe(front, top=None, axis=None, wrap=180, sides=None):
         paint(vol, up, top)
     elif top is not None:
         T = fit(crop(top), W, W)
-        T = np.where(T[..., 3:] > 0, T, ring.max(0))
-        vol[up] = np.broadcast_to(T, vol.shape)[up]
+        # Missing paint uses the exposed ring's own colour, just as with no top view.
+        vol[up] = ring[up]
+        painted = up & (T[..., 3] > 0)
+        vol[painted] = np.broadcast_to(T, vol.shape)[painted]
     else:
         vol[up] = ring[up]
     vol[..., 3] = np.where(vol[..., 3] > 0, 255, 0)
@@ -750,7 +758,7 @@ def lathe(front, top=None, axis=None, wrap=180, sides=None):
 
 def inflate(front, depth=None):
     """Puff a front view up like a pillow: thick in the middle, thin at the edges and in thin
-    parts. depth: thickest point in px (default: as thick as the widest part). The front picture
+    parts. depth sets the approximate diameter. Occupied thickness is always odd. The front picture
     goes straight through, so the back shows it mirrored: repaint the back half (y < depth/2)."""
     F = crop(front)[::-1]
     a = F[..., 3] > 0

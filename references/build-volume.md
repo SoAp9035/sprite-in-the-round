@@ -19,10 +19,10 @@ import sys; sys.path.insert(0, "/path/to/sprite-in-the-round/scripts")
 import numpy as np
 from voxlib import *
 
-front, outline = strip_outline(crop(load("art.png")))   # outline: rgb to pass to stack.py --outline
-vol = lathe(front)                                        # or carve / inflate / extrude / heightmap / primitives
+front, outline = strip_outline(crop(load("art.png")))   # pass the returned colour to save_sheet
+vol = lathe(front, wrap=60)                               # inspect the back for stray details
 vol = shade(vol, 0.25)                                    # darker walls near the ground, in flat steps
-save_sheet(trim(vol), "obj_slices.png")
+save_sheet(trim(vol), "obj_slices.png", outline=outline)
 print(trim(vol).shape)                                    # (H, D, W, 4); stack.py reads H from the sheet
 ```
 
@@ -51,7 +51,7 @@ Every function is a few lines. Read it, copy it into your script and change it w
 
 ## Carve from views (objects)
 
-A voxel exists where **all** views have a pixel. Each row of the side view becomes one slice: the top view, cut to the length the side view has at that height and to the width the front/back views have at that height.
+A voxel must fit the footprint, the combined side profiles and the combined end silhouettes when supplied. Opposing views are combined by union, so a hole visible from only one end may need a manual cut. Each row of the side view becomes one slice: the top view, cut to the length the side view has at that height and to the width the front/back views have at that height.
 
 Colours come from the view that faces each voxel:
 - top surfaces take the top view;
@@ -72,7 +72,7 @@ save_sheet(trim(vol), "obj_slices.png", outline=outline)                # stack.
 - **No top view.** `carve(side=..., front=..., back=...)` takes the width from the front/back and the depth from the side. The views keep their own size and stand on one ground line, so they must share a scale (sprite-sheet directions do). `rounded=True` makes each layer an ellipse inside that box: creatures and other organic shapes. Tops take the side view's colour, so repaint them where that's wrong. For a character, sculpt by parts instead (below): carved walls mix the front and side drawings and speckle at 45°.
 - **Both sides.** `side2=` is the other side as drawn (nose pointing the other way). Without it, the far side repeats the near one mirrored.
 - **Cells from one sheet.** `aligned=True` uses views exactly as given, uncropped and unscaled, so animation frames carved one by one line up (see `sheets-and-animation.md`).
-- **Orientation check.** The tall part of the side view (cabin, roof) must sit over the matching part of the top view (windows, roof). If row 3 of the preview shows the roof at the wrong end, use `top_nose="up"`.
+- **Orientation check.** The tall part of the side view (cabin, roof) must sit over the matching part of the top view (windows, roof). If the roof is at the wrong end, compare the nose of each drawing with the defaults before setting `top_nose="up"` or `side_nose="right"`.
 - **After carving, cut what views can't express.** Truck beds, arches, gaps under a spoiler, handles and the space between legs all come out solid (see "Paint and fix").
 
 ## Sculpt by parts: characters
@@ -123,7 +123,7 @@ More rules:
 Each pixel gets a thickness that grows with its distance from the silhouette edge (a pillow profile). Thin parts stay thin; the middle is thickest.
 
 ```python
-vol = inflate(front, depth=10)     # depth = thickest point; for characters about 0.5–0.7 × width
+vol = inflate(front, depth=10)     # approximate depth. Check trim(vol).shape[1] for the actual odd thickness
 ```
 
 The front picture goes straight through, so the back half (`y < vol.shape[1] // 2`) shows it mirrored. **Always repaint the back.** Decide what each part looks like from behind:
@@ -216,5 +216,5 @@ Alpha is 0 or 255, so nothing is truly see-through. Make glass an opaque shell t
   - **Detailed hi-bit:** `26–44` slices (`32×64` to `48×96` px). Holds vents, windows, spoked rims, roof tiles.
   - **Showcase / HD:** `36–56` slices (`32×32` to `128×128` px). Smooth rotation without chunky stepping.
 - Use **3-tone hue-shifted ramps** (cool deep shadow, saturated mid, warm top highlight) with flat clusters and crisp specular pixels on glass.
-- **Spheres in 2D sprite stacks:** an equal-radius sphere (`R_z = R_xy`) looks round in GLB/OBJ, but stretches vertically under sprite-stack pitch `squash` and slice `spacing`. For a 2D sprite-stack-only sphere, set `R_z = R_xy * sqrt(1 - squash²) / spacing`.
+- **Spheres in 2D sprite stacks:** an equal-radius sphere (`R_z = R_xy`) looks round in GLB/OBJ, but stretches vertically under sprite-stack pitch `squash` and slice `spacing`. For a 2D sprite-stack-only sphere with positive spacing and squash below 1, set `R_z = R_xy * sqrt(1 - squash²) / spacing`.
 - One slice per art pixel of height. Keep each dimension under about 128 (render cost, and `.vox` is limited to 256). If the art is large and detailed (over 96 px), consider building at half size (`fit` the views down by 2): stacks read best when chunky.

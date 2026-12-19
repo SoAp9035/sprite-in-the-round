@@ -14,7 +14,7 @@
   button,label.btn{appearance:none;border:1px solid var(--bd);background:#fff;color:var(--fg);padding:4px 9px;border-radius:4px;font:inherit;cursor:pointer;user-select:none}
   button:hover,label.btn:hover{background:#f3f5f8}
   button[aria-pressed="true"]{background:var(--fg);color:#fff;border-color:var(--fg)}
-  main{position:relative;display:grid;place-items:center;overflow:hidden;cursor:grab;touch-action:none;transition:background-color 150ms}
+  main{position:relative;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center;overflow:hidden;cursor:grab;touch-action:none;transition:background-color 150ms}
   main:active{cursor:grabbing}
   canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
   .ctrl{display:inline-flex;align-items:center;gap:5px;color:var(--mut);white-space:nowrap}
@@ -48,6 +48,7 @@
   <label class="ctrl">Squash <input id="sq" type="range" min="0.2" max="1" step="0.01" value="0.75"><output id="sqO">0.75</output></label>
   <label class="ctrl">Spacing <input id="sp" type="range" min="0" max="3" step="0.05" value="1"><output id="spO">1.00</output></label>
   <label class="ctrl">Zoom <input id="zm" type="range" min="1" max="20" step="1" value="8"><output id="zmO">8x</output></label>
+  <button id="fit" aria-pressed="true" title="Fit the stack to the stage">Fit</button>
   <span class="sep"></span>
   <label class="ctrl"><input id="lt" type="checkbox" checked> Light</label>
   <label class="ctrl">Time <input id="tm" type="range" min="0" max="100" step="1" value="0"><output id="tmO">Day</output></label>
@@ -58,7 +59,11 @@
   <span class="sep"></span>
   <label class="ctrl">Slices <input id="cnt" type="number" min="1" value="1"></label>
   <label class="ctrl">Frames <input id="frm" type="number" min="1" value="1"></label>
-  <label class="ctrl" id="animBox"><input id="play" type="checkbox" checked> FPS <input id="fps" type="number" min="1" max="60" value="8"></label>
+  <div class="grp" id="animBox" style="display:none">
+    <label class="ctrl"><input id="play" type="checkbox" checked> Animate</label>
+    <label class="ctrl">FPS <input id="fps" type="number" min="0.01" step="any" value="8"></label>
+    <label class="ctrl">Frame <input id="frame" type="range" min="1" max="1" value="1"><output id="frameO">1/1</output></label>
+  </div>
 </footer>
 <div id="drop">Drop a slice sheet PNG</div>
 <script>
@@ -87,7 +92,7 @@ function ensureScratch(cw, ch) {
 }
 
 let px = null, SW = 0, SD = 0, H = 0, NF = 1, vols = [], sheetImg = null, baseName = 'sprite';
-let mode = 'turntable', spinning = true, ang = 0.6, drag = null, last = performance.now(), clock = 0, phase = 0;
+let mode = 'turntable', spinning = true, ang = 0.6, drag = null, last = performance.now(), framePos = 0, phase = 0;
 let dragDepth = 0, activeRec = null;
 
 // Parse PNG tEXt chunks (slices, frames, outline) written by voxlib.save_sheet()
@@ -352,6 +357,8 @@ function rebuildVolumes() {
   for (let f = 0; f < NF; f++) vols.push(buildVolume(px, SW, SD, H, f));
   $('meta').textContent = `${H} slices · ${SW}×${SD}px` + (NF > 1 ? ` · ${NF} frames` : '');
   $('animBox').style.display = NF > 1 ? 'inline-flex' : 'none';
+  $('frame').max = NF;
+  framePos = 0;
 }
 
 function useSheet(img, count, frames, olHex) {
@@ -368,16 +375,34 @@ function useSheet(img, count, frames, olHex) {
 
 function setCount(n) {
   if (!sheetImg) return;
-  n = Math.max(1, n | 0);
-  const f = Math.max(1, +$('frm').value | 0);
-  if (sheetImg.width % n) { $('cnt').style.background = '#fbb'; return; }
-  if (sheetImg.height % f) { $('frm').style.background = '#fbb'; return; }
+  const f = +$('frm').value;
+  if (!Number.isInteger(n) || n < 1 || sheetImg.width % n) { $('cnt').style.background = '#fbb'; return; }
+  if (!Number.isInteger(f) || f < 1 || sheetImg.height % f) { $('frm').style.background = '#fbb'; return; }
   $('cnt').style.background = $('frm').style.background = '';
   $('cnt').value = n; H = n; SW = sheetImg.width / n; NF = f; SD = sheetImg.height / f;
-  const ideal = Math.max(2, Math.min(14, Math.floor(Math.min(innerWidth, innerHeight) * 0.72 / (Math.hypot(SW, SD) + H * 1.4))));
-  $('zm').value = ideal; $('zmO').textContent = ideal + 'x';
   rebuildVolumes();
+  enableFit();
 }
+
+// Fit the model at maximum lift, excluding the large transparent margins for moving shadows.
+function fitZoom() {
+  if (activeRec || !vols.length || $('fit').getAttribute('aria-pressed') !== 'true') return;
+  const diag = Math.ceil(Math.hypot(SW, SD)) + 6;
+  const spacing = +$('sp').value + (mode === 'exploded' ? 1.8 : 0);
+  const sq = +$('sq').value;
+  const tall = Math.ceil((diag - 4) * sq) + 4 + Math.round((H - 1) * spacing);
+  // Unlit shadows add padding on only two sides, shifting the model off centre.
+  const offset = $('sh').checked && !$('lt').checked ? H : 0;
+  const fit = Math.min(stage.clientWidth / (diag + Math.ceil(offset * SHX)),
+                       stage.clientHeight / (tall + Math.ceil(offset * SHY * sq)));
+  $('zm').value = Math.max(1, Math.min(14, Math.floor(fit * 0.85)));
+}
+
+function enableFit() { $('fit').setAttribute('aria-pressed', 'true'); fitZoom(); }
+$('fit').onclick = enableFit;
+$('zm').oninput = () => $('fit').setAttribute('aria-pressed', 'false');
+for (const id of ['sq', 'sp', 'lt', 'sh']) $(id).oninput = fitZoom;
+new ResizeObserver(fitZoom).observe(stage);
 
 function loadURL(url, count, frames, olHex, revoke = false) {
   const im = new Image();
@@ -409,6 +434,16 @@ function updateBg(lit, timeVal) {
   $('readout').style.color = (lit && timeVal > 70) ? '#8b98b8' : 'var(--mut)';
 }
 
+function playbackFps() {
+  const fps = +$('fps').value;
+  return fps > 0 ? fps : 8;
+}
+
+$('frame').oninput = () => {
+  $('play').checked = false;
+  framePos = +$('frame').value - 1;
+};
+
 function drawCurrent() {
   const lit = $('lt').checked, tm = +$('tm').value, sun = +$('sn').value;
   $('tmO').textContent = tm < 25 ? 'Day' : tm < 72 ? 'Sunset' : 'Night';
@@ -420,7 +455,11 @@ function drawCurrent() {
   $('ag').value = deg; $('agO').textContent = deg + '°';
   updateBg(lit, tm);
   if (!vols.length) return;
-  const fr = Math.floor(clock * (+$('fps').value || 8)) % NF;
+  const fr = Math.floor(framePos) % NF;
+  if (NF > 1) {
+    $('frame').value = fr + 1;
+    $('frameO').textContent = `${fr + 1}/${NF}`;
+  }
   const baseSp = +$('sp').value, sq = +$('sq').value, z = +$('zm').value;
   const sp = mode === 'exploded' ? baseSp + (1 - Math.cos(phase * 1.8)) * 0.9 : baseSp;
   const room = mode === 'exploded' ? baseSp + 1.8 : baseSp;
@@ -435,10 +474,11 @@ function drawCurrent() {
 }
 
 function loop(t) {
-  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  // The first RAF timestamp can precede the script's performance.now().
+  const dt = Math.max(0, Math.min(0.1, (t - last) / 1000)); last = t;
   if (!activeRec) {
     if (spinning && !drag) { ang += dt * 0.85; phase += dt; }
-    if ($('play').checked) clock += dt;
+    if (NF > 1 && $('play').checked) framePos = (framePos + dt * playbackFps()) % NF;
     drawCurrent();
   }
   requestAnimationFrame(loop);
@@ -466,10 +506,10 @@ $('exportBtn').onclick = () => {
 
 // One-click seamless 360° turntable WebM recording
 function recordTiming(frames, fps, animate) {
-  if (frames <= 1 || !animate) return { dur: 5000, cycles: 0, cycleSec: 0 };
-  const safeFps = Math.max(1, fps || 8), cycleSec = frames / safeFps;
+  if (frames <= 1 || !animate) return { dur: 5000, cycles: 0 };
+  const cycleSec = frames / fps;
   const cycles = Math.max(1, Math.round(5 / cycleSec));
-  return { dur: Math.round(cycles * cycleSec * 1000), cycles, cycleSec };
+  return { dur: Math.round(cycles * cycleSec * 1000), cycles };
 }
 
 function stopRec(cancelled) {
@@ -477,6 +517,7 @@ function stopRec(cancelled) {
   const rec = activeRec; activeRec = null; rec.cancelled = cancelled;
   if (rec.recorder.state !== 'inactive') rec.recorder.stop();
   mode = rec.prevMode;
+  fitZoom();
   spinning = rec.wasSpinning; $('spinBtn').textContent = spinning ? 'Pause' : 'Play';
   $('recBtn').textContent = 'Record 360°'; $('recBtn').setAttribute('aria-pressed', 'false');
 }
@@ -489,14 +530,15 @@ $('recBtn').onclick = () => {
   if (!mime || !HTMLCanvasElement.prototype.captureStream) { alert('Video recording is not supported in this browser.'); return; }
   const prevMode = mode;
   mode = 'turntable';
+  fitZoom();
   drawCurrent();
   const pad = 20, rw = ((cv.width + pad * 2 + 1) & ~1) || 320, rh = ((cv.height + pad * 2 + 1) & ~1) || 320;
   const rcv = document.createElement('canvas'); rcv.width = rw; rcv.height = rh;
   const rctx = rcv.getContext('2d'); rctx.imageSmoothingEnabled = false;
   const chunks = [], stream = rcv.captureStream(60);
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
-  const { dur, cycles, cycleSec } = recordTiming(NF, +$('fps').value || 8, $('play').checked);
-  const rec = { recorder, cancelled: false, prevMode, wasSpinning: spinning, startAng: ang, startClock: clock, t0: performance.now() };
+  const { dur, cycles } = recordTiming(NF, playbackFps(), $('play').checked);
+  const rec = { recorder, cancelled: false, prevMode, wasSpinning: spinning, startAng: ang, startFrame: framePos, t0: performance.now() };
   activeRec = rec; spinning = false; $('spinBtn').textContent = 'Play'; $('recBtn').setAttribute('aria-pressed', 'true');
   recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   recorder.onstop = () => {
@@ -509,9 +551,9 @@ $('recBtn').onclick = () => {
   recorder.start();
   (function step(now) {
     if (activeRec !== rec) return;
-    const u = Math.min(1, (now - rec.t0) / dur);
+    const u = Math.max(0, Math.min(1, (now - rec.t0) / dur));
     ang = rec.startAng + u * Math.PI * 2;
-    if (cycles) clock = rec.startClock + u * cycles * cycleSec;
+    if (cycles) framePos = (rec.startFrame + u * cycles * NF) % NF;
     drawCurrent();
     rctx.fillStyle = stageBgColor($('lt').checked, +$('tm').value);
     rctx.fillRect(0, 0, rw, rh);
@@ -523,7 +565,9 @@ $('recBtn').onclick = () => {
 };
 
 document.querySelectorAll('button[data-mode]').forEach(b => b.onclick = () => {
+  const changeHeight = (mode === 'exploded') !== (b.dataset.mode === 'exploded');
   mode = b.dataset.mode; phase = 0;
+  if (changeHeight) fitZoom();
   document.querySelectorAll('button[data-mode]').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
 $('spinBtn').onclick = () => { spinning = !spinning; $('spinBtn').textContent = spinning ? 'Pause' : 'Play'; };
@@ -552,7 +596,18 @@ onpaste = e => { for (const it of e.clipboardData.items) if (it.type.startsWith(
 
 if (CONFIG) {
   baseName = CONFIG.name || 'sprite'; document.title = baseName + ' · Sprite in the Round'; $('title').textContent = baseName;
-  $('sq').value = CONFIG.squash; $('sp').value = CONFIG.spacing; $('bgc').value = CONFIG.bg;
+  // Preserve CLI camera values between slider ticks or outside the default range.
+  for (const [id, value] of [['sq', CONFIG.squash], ['sp', CONFIG.spacing]]) {
+    const control = $(id);
+    control.min = Math.min(+control.min, value);
+    control.max = Math.max(+control.max, value);
+    control.value = value;
+    if (+control.value !== value) {
+      control.step = 'any';
+      control.value = value;
+    }
+  }
+  $('bgc').value = CONFIG.bg;
   $('sh').checked = CONFIG.shadow;
   if (CONFIG.fps) $('fps').value = CONFIG.fps;
   loadURL(CONFIG.src, CONFIG.count, CONFIG.frames || 1, CONFIG.outline || null);

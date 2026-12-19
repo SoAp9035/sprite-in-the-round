@@ -10,7 +10,7 @@
     {
       "id": 2,
       "prompt": "here are the top and side views of my little car (evals/files/car_top.png, evals/files/car_side.png). i need 16 direction sprites for my top down racer in godot",
-      "expected_output": "Notices car_top.png is a 4x upscale (12x18 art) while car_side.png is native (18x8), and brings both to native size. Carves the volume from top + side, with the cabin over the right end. Writes a 16-direction sheet (frame 0 faces right, clockwise) plus the slice sheet, and explains how to pick the frame from velocity in Godot.",
+      "expected_output": "Notices car_top.png is a 4x upscale (12x18 art) while car_side.png is native (18x8), and brings both to native size. Carves the volume from top + side, with the cabin over the right end. Checks for joined wheels. Writes a 16-direction sheet (frame 0 faces right, clockwise) plus the slice sheet. Explains how to pick the frame from heading in Godot, including when reversing.",
       "files": ["evals/files/car_top.png", "evals/files/car_side.png"]
     },
     {
@@ -28,8 +28,20 @@
     {
       "id": 5,
       "prompt": "I need a street lamp for my top-down sprite-stacking game, about 40 px tall, and the same lamp as an .obj for Blender. No art, just make it look nice.",
-      "expected_output": "Designs the lamp from primitives or self-drawn views with a pole at least 2 px thick (or thickens it after stack.py warns about a 1-px-thin part), and keeps the base centred under the head so the stack doesn't orbit off-axis. Delivers the slice sheet for the game plus the GLB and the OBJ with its .mtl and palette PNG, checks the preview, and reports the size and slice count.",
+      "expected_output": "Designs the lamp from primitives or self-drawn views with a pole at least 2 px thick (or thickens it after stack.py warns about a 1-px-thin part), and keeps the base centred under the head so the stack doesn't orbit off-axis. Checks the pole survives the requested camera and facings. Delivers the slice sheet for the game plus the GLB and the OBJ with its .mtl and palette PNG, checks the preview, and reports the size and slice count.",
       "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Make a three-frame bouncing mushroom from evals/files/mushroom.png for a top-down game. I need 16 directions, a GIF and an offline viewer. Keep the camera fixed and move the mushroom up one pixel in the middle frame.",
+      "expected_output": "Uses equal canvases, preserves the one-pixel bob, and packs all poses into one slice sheet. Exports a fixed-angle GIF showing all three poses and a direction sheet with 16 rows and 3 columns. The offline viewer starts and plays all three poses. Identifies the animated exports as 2D.",
+      "files": ["evals/files/mushroom.png"]
+    },
+    {
+      "id": 7,
+      "prompt": "Here’s the 24×24 directional sheet for my delivery bot (evals/files/courier.png). Make the standing pose a 1.2 metre tall GLB and give me 16 game facings. Keep its gear on the correct side.",
+      "expected_output": "Uses the 24×24 cells, picking the grounded pose in r1c1 (nose left), r2c2 (back), r3c1 (front), r4c2 (nose right). The amber earpiece and antenna stay on the viewer’s right in front view (+x) and the viewer’s left from behind. The red pack stays on the back. No mirrored duplicate gear or rear eyes. Checks the GLB at 1.2 metres, inspects both profiles and reports the 16-direction frame layout.",
+      "files": ["evals/files/courier.png"]
     }
   ]
 }

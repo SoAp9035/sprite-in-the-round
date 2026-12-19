@@ -64,62 +64,24 @@ For boxy objects (cars, trucks, tanks, crates, chests, buildings), four strictly
 
 Use **bold 1 px dark outlines and solid flat fills** with stripes several pixels wide. Avoid asking an image generator for "flat colours with no outlines": without an outline anchor, generators tend to produce soft grey anti-aliased edges that smear once slices rotate and overlap.
 
-### Tested 1×4 / 2×2 orthographic model-sheet prompt
-
-Keep the layout and shading sentences intact and replace the subject description:
-
-```text
-Chunky pixel art orthographic model sheet of {subject description, e.g., one small blue 90s sports race car with a white center stripe, low and wide, dark windows, black tires} with rich 3-tone hue-shifted pixel shading (deep cool-shifted shadows, saturated midtones, bright warm top highlights along ridges and edges), bold 3-4px stripes/accents, and crisp specular pixels on glass. Four views in a clean 1x4 horizontal row (or 2x2 grid) on a completely flat solid white or pale gray background:
-1. TOP view looking straight down at the roof, object pointing DOWN.
-2. SIDE view, object pointing LEFT.
-3. FRONT view.
-4. BACK view.
-Strictly orthographic: zero perspective, zero tilt, zero 3/4 angle. Identical scale across all four views so length, width, and height match pixel for pixel. Bold 1px dark outline around each view, solid flat color clusters, crisp internal panel shading, zero anti-aliasing, zero soft edges, zero cast ground shadows, zero grid lines, zero text, zero labels, generous empty space between views. Low-resolution chunky pixel art, each view about 36 pixels.
-```
-
-### When an AI sprite-generation tool/MCP is available
-
-- Target pixel-art mode at roughly `32 × 32` per view (the reference car was generated with `gemini-3-pro-image` / Nano Banana Pro in pixel-art mode).
-- When generating a full set of props or vehicles for one game, generate **one hero asset first** and pass it as a style/palette reference for the remaining objects so colour ramps, outline weight, and proportions stay consistent.
-- Always recover the native grid with `uv run scripts/pixel_grid.py sheet.png -o views.png --split` before carving; generated images rarely sit on an exact 1:1 pixel grid.
-- Inspect the extracted views before slicing: verify no perspective tilt (no roof visible in side view, no side wall visible in front view), verify matching length/width/height across views, and confirm the side view faces left.
+For an example prompt and instructions for drawing missing profiles, see [making views](making-views.md). Recover the [native grid](clean-input.md) before carving.
 
 ## 4. Slicing from four orthographic views
 
 ### How visual-hull carving works
 
-1. Inspect the numbered PNGs and the `drawings` row/column entries from `--split`. For the layout above, take top and side from the first row, front and back from the second. Check visible landmarks before assigning names. Relative sizes alone can misidentify a short, wide object.
+1. Inspect the numbered PNGs and the `drawings` row/column entries from `--split`. For the example 2×2 layout, take top and side from the first row, front and back from the second. Check visible landmarks before assigning names. Relative sizes alone can misidentify a short, wide object.
 2. Start with transparent RGBA views, threshold alpha at 128 and crop each view to its opaque bounds. If the silhouette has a dark border that would streak through the stack, use `strip_outline` selectively. Use `shared_palette` when the views need colour matching.
 3. Use the top view to set footprint length and width. Scale the side proportionally to that length and fit the ends to the resulting width and height using nearest sampling. With the nose down in the top view, increasing volume y runs toward the nose. Reverse the columns of the left-facing side and the rear view to align them with y and x respectively.
-4. At each height, intersect the top footprint with the corresponding side row and the union of the front and aligned rear rows. Use the bottom image row for ground level. Start with top-view colour throughout. Under a higher voxel, colour walls within two pixels of open air from the nearest face. The interior keeps its top colour. Apply optional shading after carving.
+4. At each height, intersect the top footprint with the corresponding side row and the union of the front and aligned rear rows. Use the bottom image row for ground level. Start with top-view colour throughout. Under a higher voxel, colour walls within two pixels of open air from the nearest face. The bundled builder extends colours down through hidden voxels and handles steep step lips as walls. Apply optional shading after carving.
 
 ### Generate and inspect a stack locally
 
-Save this as `build.py` in the skill directory with the four cleaned PNGs named as below. The bundled builder also supports partial views, a second side, rounded sections and aligned animation cells.
-
-```python
-# /// script
-# dependencies = ["numpy", "pillow"]
-# ///
-import sys
-sys.path.insert(0, "scripts")
-from voxlib import load, save_sheet, stack_views, trim
-
-top, side, front, back = (load(name + ".png") for name in ("top", "side", "front", "back"))
-volume, outline = stack_views(top=top, side=side, front=front, back=back)
-save_sheet(trim(volume), "object_slices.png", outline=outline)
-```
-
-```bash
-uv run build.py
-uv run scripts/stack.py object_slices.png --dirs 16
-```
-
-Compare the preview's flat views with the originals, especially the nose and any off-centre rear markings. Open `object_viewer.html` to inspect the rotation and layer spacing. Use `object_slices.png` for live stacking or `object_dirs16.png` for baked directions.
+Use the [build script](../SKILL.md#build-the-shape) with the prepared top and side views. Add `front=load("front.png"), back=load("back.png")` to `stack_views` when available. Check the preview elevations against all drawings, especially the nose, wheel spacing and off-centre markings. See [rendering and delivery](render-and-ship.md) for output layouts.
 
 ### Standalone four-view reference
 
-For a port without the skill scripts, this function takes four tightly cropped uint8 RGBA arrays with binary alpha, oriented as drawn above. It returns the same ground-first volume layout as the bundled four-view carve with default settings. The bundled `carve` also gives a 1-px ledge under a narrower part (a cabin roof) the colour of that part, so the two can differ on such ledges.
+For a port without the skill scripts, this function takes four tightly cropped uint8 RGBA arrays with binary alpha, oriented as drawn above. It returns the same ground-first volume layout as the bundled four-view carve with default settings. Colours can differ on hidden voxels and narrow ledges where the bundled `carve` applies additional paint rules.
 
 ```python
 import numpy as np

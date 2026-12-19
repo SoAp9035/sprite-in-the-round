@@ -20,7 +20,10 @@ uv run scripts/pixel_grid.py shot.png -o art.png                       # detect 
 uv run scripts/pixel_grid.py shot.png -o art.png --size 64x64          # the art is known to be 64x64
 uv run scripts/pixel_grid.py shot.png -o art.png --crop 200,40,470,465 # cut away UI first
 uv run scripts/pixel_grid.py sheet.png -o views.png --split            # one PNG per drawing
+uv run scripts/pixel_grid.py walk.png -o pose.png --split --pixel 1 --cell-size 24x24
 ```
+
+For animation, `--cell-size WxH` cuts full cells from the recovered sheet starting at its top left. The dimensions must tile it exactly. Use `--size` for the entire native canvas or `--pixel 1` for a native input. This mode keeps empty cells and detached pieces by default. Both `file` and `cell_file` refer to the same row/column PNG. See [sheets and animation](sheets-and-animation.md) for pose matching.
 
 What it does, in order:
 1. **Identifies the background and canvas.** It handles transparency, a flat border colour, or a checkerboard. When UI or a frame surrounds the art, it finds the canvas and uses only that region (`canvas` in the JSON). For a flat backdrop confirmed by the corners and border, it uses the original colours to locate the grid, clears matching cell centres with a narrow tolerance to preserve dark outlines on dark backdrops, and peels 1-px anti-aliased halo fringes on high-contrast soft/JPEG backdrops so pale fringes don't shield dark outlines from `strip_outline`. The `--bg-tol` option overrides that tolerance.
@@ -46,7 +49,7 @@ Read the JSON:
 | `art_bbox`, `colors`, `background` | what is left (`art_bbox` is x, y, w, h in output pixels) and how the background was read. An `art_bbox` as big as the whole image means something besides the art survived. |
 | `parts` | connected pieces found and how many were dropped |
 | `notes` | read every one: dropped parts, leftovers, palette reduction, a high `fit_error` |
-| `drawings` (`--split`) | one file per drawing in reading order, with its `row` and `col`. For 2–4 drawings (including `1×4` and `2×2` orthographic model sheets), `view_guess` labels each one `top`, `side` or `front or back` by matching sizes, or `front, back or side` when all are tall drawings of one height (a character seen from several directions). |
+| `drawings` (`--split`) | one file per drawing in reading order, with its `row` and `col`. For 2–4 loose drawings (including `1×4` and `2×2` orthographic model sheets), `view_guess` labels each one `top`, `side` or `front or back` by matching sizes, or `front, back or side` when all are tall drawings of one height (a character seen from several directions). |
 | `grid` (`--split`) | the drawings sit on a regular sprite-sheet grid (not a distinct-proportion `1×4` / `2×2` orthographic model sheet). Each drawing then also has a `cell_file` (`NAME_r2c3.png`), cut at the same place in every cell so animation frames stay lined up. |
 
 Then **look** at two images, named after `-o` (`-o cat.png` gives `cat_check.png` and `cat_grid.png`):
@@ -85,7 +88,7 @@ Also check in `art_check.png`: is the outline 1 px all round, and are the eyes a
 
 ## Sheets with several views
 
-`--split` writes each drawing separately in reading order and drops small marks (labels, specks). A small piece near a drawing (a sparkle, a detached hand) joins it, but two drawings never merge, so a ring of eight directions gives eight files; a drawn shadow under the feet stays with its drawing. If drawings still come out joined, a halo of backdrop-like pixels links them: raise `--bg-tol`. Each drawing's `view_guess` comes from matching sizes: the top view's length is the side view's length, the top's width is the front's width, and the side's height is the front's height. Confirm it by the features:
+`--split` writes each drawing separately in reading order and drops small marks (labels, specks). A small piece near a drawing (a sparkle, a detached hand) joins it, but two drawings never merge, so a ring of eight directions gives eight files; a drawn shadow under the feet stays with its drawing. If drawings still come out joined, a halo of backdrop-like pixels links them: raise `--bg-tol`. When available, a drawing’s `view_guess` comes from matching sizes: the top view's length is the side view's length, the top's width is the front's width, and the side's height is the front's height. Confirm it by the features:
 
 - **Top view:** the roof, seen from above. Don't pick it as the tallest drawing: that is true for a long car drawn nose down, but a tree's or a tower's tallest drawing is its side.
 - **Side view:** the profile, with wheels or feet along the bottom.

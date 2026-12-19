@@ -116,6 +116,7 @@ assets/viewer.html      standalone slice-sheet viewer
 evals/evals.json        test prompts (agentskills.io eval format)
 evals/files/            sample input art for the evals
 evals/test_*.py         regression tests
+evals/check_viewer.py   optional Chrome tests for the offline viewer
 ```
 
 </details>
@@ -143,9 +144,12 @@ The agent runs commands like these from the skill directory.
 ```bash
 uv run scripts/pixel_grid.py sheet.png -o art.png --split
 uv run scripts/pixel_grid.py screenshot.png -o art.png --size 64x64
+uv run scripts/pixel_grid.py walk.png -o pose.png --split --cell-size 24x24
 ```
 
-**Build the volume** with a small script that imports `voxlib`:
+Use `--size` for the full canvas. For an animation sheet, `--cell-size` is the size of one native frame, including padding. It preserves motion and empty frames. Add `--pixel 1` if the input is already at native resolution.
+
+**Build the volume** with a small script that imports `voxlib`.
 
 ```python
 # /// script
@@ -160,13 +164,24 @@ volume, outline = stack_views(top=load("top.png"), side=load("side.png"),
 save_sheet(trim(volume), "car_slices.png", outline=outline)
 ```
 
-**Export and inspect:**
+**Export and inspect**
 
 ```bash
 uv run build.py
 uv run scripts/stack.py car_slices.png          # car.glb, car.obj (+ .mtl, palette), car_preview.png, car_viewer.html
 uv run scripts/stack.py car_slices.png --all    # + 16-direction sheet, turntable GIF, .vox
+uv run scripts/stack.py car_slices.png --dirs 16 --squash 1 --spacing 0  # straight down
 ```
+
+**Animate a sprite stack**
+
+Pass equal-sized poses to `save_sheet([idle, jump, idle], "bounce_slices.png")`. Keep a common origin and trim the whole list together. The following command renders a fixed front view and 16 game directions.
+
+```bash
+uv run scripts/stack.py bounce_slices.png --gif-angle 0 --fps 8 --dirs 16
+```
+
+The direction PNG has 16 rows and three columns. The viewer lets you scrub poses with **Frame**. Use **Fit** to restore automatic zoom, and switch **Light** off to compare with the Python exports. For GLB or OBJ, save and export a single pose separately.
 
 <details>
 <summary><b>Output files</b></summary>
@@ -177,7 +192,8 @@ uv run scripts/stack.py car_slices.png --all    # + 16-direction sheet, turntabl
 | `NAME.obj` | The same mesh as OBJ, with `NAME.mtl` and `NAME_palette.png` (keep the three together). |
 | `NAME_preview.png` | Eight turns of the stack, then flat front, side, back and top views. |
 | `NAME_dirsN.png` | `--dirs N`: N facings for a 2D game. |
-| `NAME_turntable.gif` | `--gif`: a turning (and animating) preview. |
+| `NAME_turntable.gif` | `--gif` rotates through the poses. |
+| `NAME_animation.gif` | `--gif-angle DEG` plays one cycle at a fixed angle. |
 | `NAME_viewer.html` | Self-contained, drag-to-turn viewer (`--no-viewer` skips it). |
 | `NAME.vox` | `--vox`: MagicaVoxel model. |
 
@@ -204,8 +220,14 @@ Contributions are welcome. Before opening a pull request:
    uv run --with numpy --with pillow --with scipy --with opencv-python-headless python -m unittest discover -s evals
    ```
 
-2. If you change the agent's behaviour, update or add a case in [`evals/evals.json`](evals/evals.json) (agentskills.io eval format).
-3. Keep `SKILL.md` focused on the core workflow and move detail into `references/`.
+2. When changing the viewer, run the offline browser checks with Chrome installed. They use Playwright in a separate environment.
+
+   ```bash
+   uv run evals/check_viewer.py -v
+   ```
+
+3. If you change the agent's behaviour, update or add a case in [`evals/evals.json`](evals/evals.json) (agentskills.io eval format).
+4. Keep `SKILL.md` focused on the core workflow and move detail into `references/`.
 
 ## License
 

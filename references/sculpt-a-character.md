@@ -18,6 +18,8 @@ for v in (front, side):
     print(v.shape); print(show(v))
 ```
 
+For a grid of poses, use [registered cells](sheets-and-animation.md) and pick the same stance in each direction. A lifted boot, bent elbow or shifted pack can identify a different pose even when the head stays still. Remove common bottom padding before measuring ground height. Preserve the avatar’s centre line when an accessory extends to one side.
+
 Clear a drawn shadow under the feet first (`v[near(v, ["#60656a"])] = 0` with its colour from `show`), or `part_rows` reads it as part of the legs. The side view must have its nose pointing LEFT (`side = side[:, ::-1]` if not), and `side2` RIGHT. From the dumps, note the rows where each part starts and ends: hair, face, neck, body, arms, shorts or skirt, legs. Layers count up from the feet: row `r` of a drawing `h` rows tall is layer `z = h - 1 - r`.
 
 Make the volume from the views' sizes: `vol = blank(tallest height, side width, front width)`.
@@ -75,7 +77,7 @@ decal(vol, side2[:, ::-1], head & (Z >= 32), "left", colours=["#f5f2cb"], flat="
 - **The face comes from the front view only.** A side view's eye or fringe pixels decalled onto the `left`/`right` surfaces land beside the front's and double the face at 45°. Use the side view for the profile's shape and for side-only details (an ear, a hair clip).
 - **Don't decal every dark pixel of the body.** The drawing's arm and fold lines sit at the silhouette edge, and the front-facing voxels there are on the flanks, so they show as stripes at 45°.
 - **`depth=2`** on round parts (a face on a round head) keeps the feature solid when turned.
-- Side names are relative to the front elevation. A nose-right drawing shows the left wall. Flip that drawing horizontally for `decal(..., "left")`, which expects its input nose-left. Likewise, flip a nose-left drawing for `decal(..., "right")`.
+- Check one-sided gear in both profiles. An item on +x appears on the viewer’s right from the front and left from the back. Side names are relative to the front elevation. A nose-right drawing shows the left wall. Flip that drawing horizontally for `decal(..., "left")`, which expects its input nose-left. Likewise, flip a nose-left drawing for `decal(..., "right")`.
 
 ## 5. Check and export
 
